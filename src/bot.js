@@ -176,7 +176,7 @@ async function respond(chatId, name) {
   sentLog.set(chatId, [...recent, Date.now()]);
   log(`→ ${name}: ${decision.messages.join(" | ")}`);
   if (config.notifySelfOnReply) {
-    toSelf(`🤖 Replied to *${name}*\nThey: "${query.slice(0, 200)}"\nBot: "${decision.messages.join(" / ")}"`);
+    toSelf(`🤖 Replied to *${name}*\nThey: "${query.slice(0, 200)}"\nBot: "${decision.messages.join(" / ")}"\nVibe: ${decision.reason}`);
   }
 }
 

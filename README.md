@@ -87,9 +87,16 @@ It also sends you a note in that chat:
 
 **If you reply yourself in a chat**, the bot stays out of that chat for 45 minutes (`TAKEOVER_MINUTES`).
 
+## How it replies
+- **Reads the room:** it works out the mood and who the person is to you, then matches it. It jokes back at banter, keeps it short with someone giving dry replies, stays respectful with family, and **flirts back when someone flirts with you** (playful, matching their level, never explicit).
+- **Usually one message:** it only sends a second message when that's natural, not every time.
+- **Emojis when they add something:** any emoji that fits, not just the ones you've used before, and not in every message.
+- Each 🤖 note in "Message yourself" includes the vibe it read, so you can see why it replied the way it did.
+
 ## What it will never do
 - Reply in groups, statuses or channels
-- Make promises for you, agree to meet at a set time, or send or lend money
+- Make promises for you, set up actual dates or meetups, or send or lend money
+- Handle serious relationship talk ("what are we", breakups) or explicit messages. It alerts you instead.
 - Make up facts about you (where you are, your plans)
 - Deny being a bot. If someone asks, it stays quiet and alerts you.
 
