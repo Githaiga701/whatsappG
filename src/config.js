@@ -19,6 +19,13 @@ export const config = {
   styleFile: path.join(root, "data", "style.md"),
   stateFile: path.join(root, "data", "state.json"),
   logFile: path.join(root, "data", "replies.log.jsonl"),
+  // WhatsApp login is saved here (not a hidden folder, so snap Chromium on ARM servers can use it)
+  sessionDir: path.join(root, "wa-session"),
+
+  // Leave empty to use the Chrome that npm installs. On ARM servers (Oracle Ampere) set /snap/bin/chromium
+  chromePath: (process.env.CHROME_PATH || "").trim(),
+  // Your own number (e.g. 254712345678): log in with an 8-character code instead of scanning a QR
+  pairPhone: (process.env.PAIR_PHONE || "").replace(/[^\d]/g, ""),
 
   model: process.env.CLAUDE_MODEL || "claude-opus-5-5",
   effort: process.env.CLAUDE_EFFORT || "low",

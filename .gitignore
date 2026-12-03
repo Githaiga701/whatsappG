@@ -1,6 +1,7 @@
 node_modules/
 .env
 .wwebjs_auth/
+wa-session/
 .wwebjs_cache/
 chats/*
 !chats/.gitkeep

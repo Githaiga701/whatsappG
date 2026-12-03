@@ -19,8 +19,13 @@ const myName = config.myName || (fs.existsSync(config.historyFile) ? JSON.parse(
 console.log(`Loaded ${history.pairs.length} past reply examples. Replying as "${myName}".`);
 
 const client = new Client({
-  authStrategy: new LocalAuth({ dataPath: `${config.root}/.wwebjs_auth` }),
-  puppeteer: { headless: true, args: ["--no-sandbox", "--disable-setuid-sandbox", "--disable-dev-shm-usage"] },
+  authStrategy: new LocalAuth({ dataPath: config.sessionDir }),
+  puppeteer: {
+    headless: true,
+    ...(config.chromePath ? { executablePath: config.chromePath } : {}),
+    args: ["--no-sandbox", "--disable-setuid-sandbox", "--disable-dev-shm-usage", "--disable-gpu"],
+  },
+  ...(config.pairPhone ? { pairWithPhoneNumber: { phoneNumber: config.pairPhone, showNotification: true } } : {}),
 });
 
 let myId = "";
@@ -37,6 +42,9 @@ const fmtTime = (ts) => new Date(ts * 1000).toLocaleTimeString("en-KE", { timeZo
 client.on("qr", (qr) => {
   console.log("\nScan this with WhatsApp on your phone: Settings → Linked devices → Link a device\n");
   qrcode.generate(qr, { small: true });
+});
+client.on("code", (code) => {
+  console.log(`\nPairing code: ${code}\nOn your phone: WhatsApp → Settings → Linked devices → Link a device → "Link with phone number instead", then type the code.\n`);
 });
 client.on("authenticated", () => log("Logged in."));
 client.on("auth_failure", (m) => { console.error("Login failed:", m); process.exit(1); });

@@ -59,7 +59,9 @@ If it doesn't sound like you, edit `data/style.md` and try again. If you want be
 npm start
 ```
 
-A QR code appears. On your phone: **WhatsApp → Settings → Linked devices → Link a device**, then scan it. You only need to do this once; the login is saved in `.wwebjs_auth/`.
+A QR code appears. On your phone: **WhatsApp → Settings → Linked devices → Link a device**, then scan it. You only need to do this once; the login is saved in `wa-session/`.
+
+If you're on a server or scanning is awkward, set `PAIR_PHONE=2547XXXXXXXX` (your own number) in `.env`. The bot then prints an 8-character code instead: on your phone go to **Linked devices → Link a device → Link with phone number instead** and type it.
 
 ## Controlling it from your phone
 
@@ -101,7 +103,9 @@ The bot has to run **all the time**: it keeps a live connection to WhatsApp and 
 
 **Cloudflare free tier won't work.** Cloudflare Workers only run for a few seconds at a time when a web request comes in. They can't keep a WhatsApp session open or run Chrome. Cloudflare Containers could, but they need the paid plan.
 
-### Running on a Linux server
+👉 **Step-by-step Oracle Cloud guide: [docs/ORACLE-CLOUD.md](docs/ORACLE-CLOUD.md)**. The script `scripts/setup-server.sh` installs everything for you.
+
+### Running on a Linux server (manual)
 
 ```bash
 # on a fresh Ubuntu server
@@ -130,7 +134,8 @@ On older Ubuntu releases (22.04), the library names don't end in `t64` (for exam
 | `data/replies.log.jsonl` | Everything the bot decided and sent |
 | `data/state.json` | Allowlist, blocklist and paused state set by commands |
 | `src/bot.js` | WhatsApp connection and safety rules |
-| `src/brain.js` | The instructions given to Claude and the API call |
+| `src/brain.js` | The instructions given to Claude |
+| `src/claude.js` | The API call (works with any Claude model) |
 
 ## Privacy
-Your exported chats include other people's messages. They stay on your machine or server, and only the few relevant snippets are sent to the Claude API for each reply. Don't commit `chats/`, `data/`, `.env` or `.wwebjs_auth/` anywhere (they're already in `.gitignore`).
+Your exported chats include other people's messages. They stay on your machine or server, and only the few relevant snippets are sent to the Claude API for each reply. Don't commit `chats/`, `data/`, `.env` or `wa-session/` anywhere (they're already in `.gitignore`).

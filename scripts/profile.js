@@ -3,16 +3,14 @@
 // add facts about yourself, people's nicknames, things the bot must never say, etc.
 
 import fs from "node:fs";
-import Anthropic from "@anthropic-ai/sdk";
 import { config } from "../src/config.js";
+import { askClaude } from "../src/claude.js";
 
 if (!fs.existsSync(config.statsFile)) {
   console.error("Run `npm run import` first.");
   process.exit(1);
 }
 const { sample, ...stats } = JSON.parse(fs.readFileSync(config.statsFile, "utf8"));
-
-const client = new Anthropic();
 
 const prompt = `Below are statistics and ${sample.length} randomly sampled WhatsApp messages written by one person (${stats.me}). They text in English, Kiswahili and Sheng.
 
@@ -32,18 +30,17 @@ ${JSON.stringify(stats, null, 2)}
 SAMPLE MESSAGES:
 ${sample.map((s) => "- " + s.replace(/\n/g, " / ")).join("\n")}`;
 
-const stream = client.messages.stream({
-  model: config.model,
-  max_tokens: 16000,
-  output_config: { effort: "medium" },
-  messages: [{ role: "user", content: prompt }],
+const { text: raw, refused } = await askClaude({
+  system: "You are an expert at analysing how people write text messages.",
+  user: prompt,
+  maxTokens: 8000,
+  effort: "medium",
 });
-const msg = await stream.finalMessage();
-if (msg.stop_reason === "refusal") {
-  console.error("Claude declined to write the profile:", msg.stop_details?.explanation);
+if (refused) {
+  console.error("Claude declined to write the profile. Try again, or write data/style.md yourself.");
   process.exit(1);
 }
-const text = msg.content.filter((b) => b.type === "text").map((b) => b.text).join("\n").trim();
+const text = raw.trim();
 
 const header = `# How ${stats.me} texts
 

@@ -1,10 +1,8 @@
 // Decides what to send back, in your voice, using Claude.
 
 import fs from "node:fs";
-import Anthropic from "@anthropic-ai/sdk";
 import { config } from "./config.js";
-
-const client = new Anthropic();
+import { askClaude, parseJson } from "./claude.js";
 
 const REPLY_SCHEMA = {
   type: "object",
@@ -96,27 +94,22 @@ ${formatExamples(withPerson, myName) || "(no exported history with this person)"
 ${convo}
 </current_conversation>
 
-Decide what ${myName} would do now and write the reply in their exact style.`;
+Decide what ${myName} would do now and write the reply in their exact style.
+Answer with only a JSON object: {"action": "reply" | "handoff" | "ignore", "messages": ["..."], "reason": "..."}`;
 
-  const response = await client.beta.messages.create({
-    model: config.model,
-    max_tokens: 4000,
-    betas: ["server-side-fallback-2026-07-01"],
-    fallbacks: "default",
-    output_config: {
-      effort: config.effort,
-      format: { type: "json_schema", schema: REPLY_SCHEMA },
-    },
-    system: [{ type: "text", text: buildSystem(myName), cache_control: { type: "ephemeral" } }],
-    messages: [{ role: "user", content: user }],
+  const { text, refused } = await askClaude({
+    system: buildSystem(myName),
+    user,
+    maxTokens: 4000,
+    effort: config.effort,
+    schema: REPLY_SCHEMA,
   });
 
-  if (response.stop_reason === "refusal") {
+  if (refused) {
     return { action: "handoff", messages: [], reason: "Claude declined to answer this one" };
   }
-  const text = response.content.filter((b) => b.type === "text").map((b) => b.text).join("");
   try {
-    const out = JSON.parse(text);
+    const out = parseJson(text);
     out.messages = (out.messages || []).map((m) => m.trim()).filter(Boolean).slice(0, 4);
     if (out.action === "reply" && !out.messages.length) out.action = "ignore";
     return out;
