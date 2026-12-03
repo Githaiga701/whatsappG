@@ -54,6 +54,12 @@ Open **`data/style.md`** and fill in the "About me" section. Anything you write 
 
 ## 4. Test it in the terminal first
 
+Check that everything is set up (settings, your data, the browser, and one real AI reply):
+```bash
+npm run doctor
+```
+
+
 ```bash
 npm run test-reply              # chat with your bot as a stranger
 npm run test-reply -- "Brian"   # pretend to be Brian (uses your history with Brian)
@@ -78,12 +84,14 @@ Open your **"Message yourself"** chat in WhatsApp and send:
 | Command | What it does |
 |---|---|
 | `/pause` / `/resume` | Turn auto-reply off / on |
-| `/status` | Show mode, allowlist and blocklist |
-| `/allow 254712345678` | Let the bot reply to this number |
-| `/remove 254712345678` | Take a number off the allowlist |
-| `/block 254712345678` | Never reply to this number |
+| `/status` | Show mode, AI, allowlist, blocklist **and the last messages it skipped, with the reason** |
+| `/allow 0712345678` | Let the bot reply to this number (also takes a private ID; see below) |
+| `/remove 0712345678` | Take a number off the allowlist |
+| `/block 0712345678` | Never reply to this number |
 | `/mode contacts` | Reply to anyone saved in your contacts (blocklist still applies) |
 | `/mode allowlist` | Only reply to the allowlist |
+
+**Didn't reply to someone?** Send `/status`, or look at the terminal / `pm2 logs whatsapp-bot`. Every incoming message is logged with the reason it was skipped. If WhatsApp hides someone's number (it shows a "private ID" instead), the log tells you the exact `/allow …` command to send.
 
 It also sends you a note in that chat:
 - 🤖 every time it replies (turn off with `NOTIFY_SELF_ON_REPLY=false`)

@@ -19,10 +19,22 @@ if (!(provider in PROVIDERS)) {
 }
 const aiModel = (process.env.AI_MODEL || "").trim();
 
+const countryCode = (process.env.COUNTRY_CODE || "254").replace(/\D/g, "");
+
+/** "0712 345 678", "+254712345678", "712345678" -> "254712345678" */
+export function normalizeNumber(n) {
+  let d = String(n || "").replace(/\D/g, "");
+  if (!d) return "";
+  if (d.startsWith("00")) d = d.slice(2);
+  if (d.startsWith("0") && d.length === 10) d = countryCode + d.slice(1);
+  else if (d.length === 9 && /^[17]/.test(d) && countryCode === "254") d = countryCode + d;
+  return d;
+}
+
 const list = (v) =>
   (v || "")
     .split(",")
-    .map((s) => s.replace(/[^\d]/g, ""))
+    .map(normalizeNumber)
     .filter(Boolean);
 
 export const config = {
@@ -42,7 +54,7 @@ export const config = {
   // Leave empty to use the Chrome that npm installs. On ARM servers (Oracle Ampere) set /snap/bin/chromium
   chromePath: (process.env.CHROME_PATH || "").trim(),
   // Your own number (e.g. 254712345678): log in with an 8-character code instead of scanning a QR
-  pairPhone: (process.env.PAIR_PHONE || "").replace(/[^\d]/g, ""),
+  pairPhone: normalizeNumber(process.env.PAIR_PHONE),
 
   // Which AI writes the replies
   ai: {
@@ -62,6 +74,7 @@ export const config = {
     .filter(Boolean),
   timezone: process.env.TIMEZONE || "Africa/Nairobi",
 
+  countryCode,
   replyMode: process.env.REPLY_MODE || "allowlist",
   allowlist: list(process.env.ALLOWLIST),
   blocklist: list(process.env.BLOCKLIST),

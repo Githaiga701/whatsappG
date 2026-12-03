@@ -9,7 +9,8 @@
     "profile": "node scripts/profile.js",
     "test-reply": "node scripts/test-reply.js",
     "start": "node src/bot.js",
-    "models": "node scripts/models.js"
+    "models": "node scripts/models.js",
+    "doctor": "node scripts/doctor.js"
   },
   "engines": {
     "node": ">=18"
