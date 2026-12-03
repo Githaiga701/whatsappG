@@ -8,6 +8,7 @@ import { stdin, stdout } from "node:process";
 import { config } from "../src/config.js";
 import { HistoryIndex } from "../src/retrieval.js";
 import { decideReply } from "../src/brain.js";
+import { describeAI } from "../src/ai.js";
 
 const history = HistoryIndex.load();
 const contactName = process.argv[2] || "Friend";
@@ -18,7 +19,7 @@ const myName =
 const transcript = [];
 const rl = readline.createInterface({ input: stdin, output: stdout });
 
-console.log(`Chatting with your bot as "${contactName}". It replies as "${myName}". Ctrl+C to quit.\n`);
+console.log(`Chatting with your bot as "${contactName}". It replies as "${myName}" using ${describeAI()}. Ctrl+C to quit.\n`);
 while (true) {
   const text = await rl.question(`${contactName}: `);
   if (!text.trim()) continue;

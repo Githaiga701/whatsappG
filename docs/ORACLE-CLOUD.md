@@ -68,7 +68,7 @@ Your GitHub repository is private, so the server needs a token to download it:
 nano .env
 ```
 Fill in:
-- `ANTHROPIC_API_KEY=`: your key from https://console.anthropic.com
+- **The AI:** either `ANTHROPIC_API_KEY=` (Claude, paid, from https://console.anthropic.com), **or** a free model: `AI_PROVIDER=`, `AI_API_KEY=` and `AI_MODEL=` (see [MODELS.md](MODELS.md), and run `npm run models` to list names)
 - `ALLOWLIST=`: the numbers the bot may reply to, e.g. `254712345678,254798765432`
 - `PAIR_PHONE=`: **your own** WhatsApp number, e.g. `254700000000`
 - `CHROME_PATH` is already filled in by the script. Leave it.

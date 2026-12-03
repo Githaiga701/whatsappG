@@ -11,12 +11,13 @@ import { config } from "./config.js";
 import { getState, setState } from "./state.js";
 import { HistoryIndex } from "./retrieval.js";
 import { decideReply } from "./brain.js";
+import { describeAI } from "./ai.js";
 
 const { Client, LocalAuth } = pkg;
 
 const history = HistoryIndex.load();
 const myName = config.myName || (fs.existsSync(config.historyFile) ? JSON.parse(fs.readFileSync(config.historyFile, "utf8")).me : "") || "me";
-console.log(`Loaded ${history.pairs.length} past reply examples. Replying as "${myName}".`);
+console.log(`Loaded ${history.pairs.length} past reply examples. Replying as "${myName}" using ${describeAI()}.`);
 
 const client = new Client({
   authStrategy: new LocalAuth({ dataPath: config.sessionDir }),

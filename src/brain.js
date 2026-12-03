@@ -1,8 +1,8 @@
-// Decides what to send back, in your voice, using Claude.
+// Decides what to send back, in your voice, using the AI set in .env.
 
 import fs from "node:fs";
 import { config } from "./config.js";
-import { askClaude, parseJson } from "./claude.js";
+import { askAI, parseJson } from "./ai.js";
 
 const REPLY_SCHEMA = {
   type: "object",
@@ -97,7 +97,7 @@ ${convo}
 Decide what ${myName} would do now and write the reply in their exact style.
 Answer with only a JSON object: {"action": "reply" | "handoff" | "ignore", "messages": ["..."], "reason": "..."}`;
 
-  const { text, refused } = await askClaude({
+  const { text, refused } = await askAI({
     system: buildSystem(myName),
     user,
     maxTokens: 4000,
@@ -106,7 +106,7 @@ Answer with only a JSON object: {"action": "reply" | "handoff" | "ignore", "mess
   });
 
   if (refused) {
-    return { action: "handoff", messages: [], reason: "Claude declined to answer this one" };
+    return { action: "handoff", messages: [], reason: "The AI declined to answer this one" };
   }
   try {
     const out = parseJson(text);

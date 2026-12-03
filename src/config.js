@@ -4,6 +4,21 @@ import { fileURLToPath } from "node:url";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
+const PROVIDERS = {
+  claude: "",
+  openrouter: "https://openrouter.ai/api/v1",
+  gemini: "https://generativelanguage.googleapis.com/v1beta/openai",
+  groq: "https://api.groq.com/openai/v1",
+  ollama: "http://localhost:11434/v1",
+  openai: "https://api.openai.com/v1",
+  custom: "",
+};
+const provider = (process.env.AI_PROVIDER || "claude").trim().toLowerCase();
+if (!(provider in PROVIDERS)) {
+  throw new Error(`AI_PROVIDER="${provider}" isn't supported. Use one of: ${Object.keys(PROVIDERS).join(", ")}`);
+}
+const aiModel = (process.env.AI_MODEL || "").trim();
+
 const list = (v) =>
   (v || "")
     .split(",")
@@ -27,7 +42,15 @@ export const config = {
   // Your own number (e.g. 254712345678): log in with an 8-character code instead of scanning a QR
   pairPhone: (process.env.PAIR_PHONE || "").replace(/[^\d]/g, ""),
 
-  model: process.env.CLAUDE_MODEL || "claude-opus-5-5",
+  // Which AI writes the replies
+  ai: {
+    provider,
+    model: provider === "claude" ? aiModel || process.env.CLAUDE_MODEL || "claude-opus-5-5" : aiModel,
+    apiKey: (process.env.AI_API_KEY || "").trim(),
+    baseUrl: (process.env.AI_BASE_URL || "").trim() || PROVIDERS[provider],
+  },
+  // Claude model (used when AI_PROVIDER=claude)
+  model: aiModel && provider === "claude" ? aiModel : process.env.CLAUDE_MODEL || "claude-opus-5-5",
   effort: process.env.CLAUDE_EFFORT || "low",
 
   myName: (process.env.MY_NAME || "").trim(),

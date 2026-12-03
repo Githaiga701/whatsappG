@@ -53,14 +53,3 @@ export async function askClaude(opts) {
     }
   }
 }
-
-/** Pulls the first {...} JSON object out of a reply (for models without structured output). */
-export function parseJson(text) {
-  try {
-    return JSON.parse(text);
-  } catch {
-    const m = text.match(/\{[\s\S]*\}/);
-    if (m) return JSON.parse(m[0]);
-    throw new Error("No JSON in reply");
-  }
-}

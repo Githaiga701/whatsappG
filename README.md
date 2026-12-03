@@ -1,6 +1,6 @@
 # WhatsApp twin bot
 
-Replies to your WhatsApp messages from your own number in your own style (English, Kiswahili and Sheng), using your exported chat history and Claude.
+Replies to your WhatsApp messages from your own number in your own style (English, Kiswahili and Sheng), using your exported chat history and an AI model: Claude, or a **free** model from OpenRouter, Google Gemini, Groq or Ollama.
 
 > ⚠️ **Risk:** this logs in to your personal number as a "linked device", the same way WhatsApp Web does. That isn't officially allowed, so WhatsApp *can* ban the number. Keep the risk low: start with a small allowlist, don't message strangers or send bulk messages, and keep the reply limits.
 
@@ -10,7 +10,7 @@ Replies to your WhatsApp messages from your own number in your own style (Englis
 Friend messages you ─▶ bot waits ~12s (they often send several messages)
                      ─▶ is the bot allowed to reply? (allowlist, not paused, you haven't replied yourself)
                      ─▶ finds similar past chats where YOU replied + loads your style guide
-                     ─▶ Claude writes a reply in your voice  (or hands off to you if it's money / serious / unsure)
+                     ─▶ the AI writes a reply in your voice   (or hands off to you if it's money / serious / unsure)
                      ─▶ shows "typing…", waits a human-like delay, sends
                      ─▶ sends you a note in your "Message yourself" chat
 ```
@@ -25,7 +25,10 @@ npm install
 cp .env.example .env
 ```
 
-Open `.env` and fill in at least `ANTHROPIC_API_KEY` (from [console.anthropic.com](https://console.anthropic.com)) and `ALLOWLIST`.
+Open `.env` and fill in `ALLOWLIST` and the AI you want to use:
+
+- **Claude (best quality, paid):** set `ANTHROPIC_API_KEY` (from [console.anthropic.com](https://console.anthropic.com)). This is the default.
+- **Free:** set `AI_PROVIDER` (`openrouter`, `gemini`, `groq` or `ollama`), `AI_API_KEY` and `AI_MODEL`. Run `npm run models` to see the model names. See **[docs/MODELS.md](docs/MODELS.md)** for step-by-step setup and the privacy trade-offs of free models.
 
 ## 2. Export your chats
 
@@ -39,7 +42,7 @@ Save or send each file to your computer and put it in the `chats/` folder. Both 
 
 ```bash
 npm run import     # reads chats/, finds your messages, builds the example library
-npm run profile    # Claude studies how you text and writes data/style.md
+npm run profile    # the AI studies how you text and writes data/style.md
 ```
 
 Open **`data/style.md`** and fill in the "About me" section. Anything you write there, the bot knows (nicknames, where you work, what to say if someone wants to meet up, topics to avoid).
@@ -51,7 +54,7 @@ npm run test-reply              # chat with your bot as a stranger
 npm run test-reply -- "Brian"   # pretend to be Brian (uses your history with Brian)
 ```
 
-If it doesn't sound like you, edit `data/style.md` and try again. If you want better replies and don't mind paying more, set `CLAUDE_EFFORT=medium`.
+If it doesn't sound like you, edit `data/style.md` and try again, or try a different model (`AI_PROVIDER` / `AI_MODEL`; see [docs/MODELS.md](docs/MODELS.md)). With Claude you can also set `CLAUDE_EFFORT=medium` for more careful replies.
 
 ## 5. Go live
 
@@ -134,8 +137,11 @@ On older Ubuntu releases (22.04), the library names don't end in `t64` (for exam
 | `data/replies.log.jsonl` | Everything the bot decided and sent |
 | `data/state.json` | Allowlist, blocklist and paused state set by commands |
 | `src/bot.js` | WhatsApp connection and safety rules |
-| `src/brain.js` | The instructions given to Claude |
-| `src/claude.js` | The API call (works with any Claude model) |
+| `src/brain.js` | The instructions given to the AI |
+| `src/ai.js` | Picks the AI provider from `.env` |
+| `src/claude.js` | Claude API calls (works with any Claude model) |
+| `src/openaiCompat.js` | OpenRouter / Gemini / Groq / Ollama / OpenAI calls |
+| `scripts/models.js` | `npm run models`: lists the models your provider offers |
 
 ## Privacy
-Your exported chats include other people's messages. They stay on your machine or server, and only the few relevant snippets are sent to the Claude API for each reply. Don't commit `chats/`, `data/`, `.env` or `wa-session/` anywhere (they're already in `.gitignore`).
+Your exported chats include other people's messages. They stay on your machine or server, and only the few relevant snippets are sent to the AI provider for each reply. Free providers may keep or train on that data; see [docs/MODELS.md](docs/MODELS.md#️-privacy-with-free-models). Don't commit `chats/`, `data/`, `.env` or `wa-session/` anywhere (they're already in `.gitignore`).

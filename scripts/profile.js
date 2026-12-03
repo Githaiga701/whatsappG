@@ -1,10 +1,10 @@
-// Asks Claude to study a sample of your messages and write a style guide: data/style.md
+// Asks the AI to study a sample of your messages and write a style guide: data/style.md
 // You can (and should) open data/style.md afterwards and edit it by hand -
 // add facts about yourself, people's nicknames, things the bot must never say, etc.
 
 import fs from "node:fs";
 import { config } from "../src/config.js";
-import { askClaude } from "../src/claude.js";
+import { askAI, describeAI } from "../src/ai.js";
 
 if (!fs.existsSync(config.statsFile)) {
   console.error("Run `npm run import` first.");
@@ -30,14 +30,15 @@ ${JSON.stringify(stats, null, 2)}
 SAMPLE MESSAGES:
 ${sample.map((s) => "- " + s.replace(/\n/g, " / ")).join("\n")}`;
 
-const { text: raw, refused } = await askClaude({
+console.log(`Asking ${describeAI()} to study how you text...`);
+const { text: raw, refused } = await askAI({
   system: "You are an expert at analysing how people write text messages.",
   user: prompt,
   maxTokens: 8000,
   effort: "medium",
 });
 if (refused) {
-  console.error("Claude declined to write the profile. Try again, or write data/style.md yourself.");
+  console.error("The AI declined to write the profile. Try again, or write data/style.md yourself.");
   process.exit(1);
 }
 const text = raw.trim();
