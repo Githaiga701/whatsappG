@@ -107,18 +107,19 @@ It also sends you a note in that chat:
 
 ## Hosting (keeping it on 24/7)
 
-The bot has to run **all the time**: it keeps a live connection to WhatsApp and runs a headless Chrome in the background. Pick one:
+The bot has to run **all the time**: it keeps a live connection to WhatsApp and runs a headless Chrome in the background.
+
+👉 **No credit card? Start here: [docs/HOSTING.md](docs/HOSTING.md)**. It covers running it on your own laptop (free) or on a small server paid with M-Pesa or PayPal.
 
 | Option | Cost | Notes |
 |---|---|---|
-| **Your own laptop or PC** | Free | Easiest. The bot only works while the computer is on and online. |
-| **Oracle Cloud "Always Free" VM** | Free | Best free server. Choose Ubuntu and the *Ampere A1* shape (up to 4 CPUs and 24 GB RAM free). If it says "out of capacity", try again later or use the *VM.Standard.E2.1.Micro* shape and add swap. Needs a card to sign up, but you aren't charged. |
-| **Google Cloud e2-micro** | Free tier | 1 GB RAM (add swap), US regions only. |
-| Cheap VPS (Hetzner, Contabo, DigitalOcean…) | ~$4–6/month | Most reliable. Use 1 GB+ RAM. |
+| **Your own laptop or PC** | Free | Easiest. Replies while the computer is on and online. |
+| **Small server paid with M-Pesa / PayPal** | ~KES 600–1,000 a month | 24/7. Kenyan hosts take M-Pesa; DigitalOcean, Vultr and Contabo take PayPal. |
+| Oracle Cloud "Always Free" | Free | Needs a physical card (virtual cards are rejected). Guide: [docs/ORACLE-CLOUD.md](docs/ORACLE-CLOUD.md) |
 
-**Cloudflare free tier won't work.** Cloudflare Workers only run for a few seconds at a time when a web request comes in. They can't keep a WhatsApp session open or run Chrome. Cloudflare Containers could, but they need the paid plan.
+**Cloudflare free tier won't work.** Cloudflare Workers only run for a few seconds at a time when a web request comes in. They can't keep a WhatsApp session open or run Chrome.
 
-👉 **Step-by-step Oracle Cloud guide: [docs/ORACLE-CLOUD.md](docs/ORACLE-CLOUD.md)**. The script `scripts/setup-server.sh` installs everything for you.
+On any Ubuntu server, `scripts/setup-server.sh` installs everything for you.
 
 ### Running on a Linux server (manual)
 

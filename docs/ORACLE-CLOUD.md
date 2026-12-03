@@ -1,5 +1,7 @@
 # Running the bot on Oracle Cloud (Always Free)
 
+> **No physical card?** Oracle rejects virtual cards. See [HOSTING.md](HOSTING.md) for options without one. Steps 3–9 below work on **any** Ubuntu server.
+
 Oracle gives you a small server free for as long as you keep the account. This guide takes about 30–45 minutes. You'll need a computer (Windows, Mac or Linux), your phone, and a bank card for sign-up (Oracle verifies it but doesn't charge you).
 
 ---
