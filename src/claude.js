@@ -14,12 +14,18 @@ const supportsFallbacks = (model) => /^claude-(opus-5|fable-5|mythos-5|sonnet-5-
 
 let level = 0; // 0 = all extras, 1 = no effort/fallbacks, 2 = also no JSON schema
 
-function build({ system, user, maxTokens, effort, schema }, lvl) {
+function build({ system, user, maxTokens, effort, schema, images }, lvl) {
+  const content = images?.length
+    ? [
+        ...images.map((i) => ({ type: "image", source: { type: "base64", media_type: i.mediaType, data: i.data } })),
+        { type: "text", text: user },
+      ]
+    : user;
   const params = {
     model: config.model,
     max_tokens: maxTokens,
     system: [{ type: "text", text: system, cache_control: { type: "ephemeral" } }],
-    messages: [{ role: "user", content: user }],
+    messages: [{ role: "user", content }],
   };
   const output = {};
   if (lvl === 0 && effort) output.effort = effort;
@@ -45,8 +51,9 @@ export async function askClaude(opts) {
       const text = res.content.filter((b) => b.type === "text").map((b) => b.text).join("");
       return { text, refused: false };
     } catch (e) {
-      // 400 = this model doesn't accept one of the options: retry with fewer extras
-      if (e instanceof Anthropic.BadRequestError && lvl < 2) continue;
+      // 400 = this model doesn't accept one of the options: retry with fewer extras.
+      // (Not for image requests: there a 400 usually means the image itself was unreadable.)
+      if (e instanceof Anthropic.BadRequestError && lvl < 2 && !opts.images?.length) continue;
       if (e instanceof Anthropic.NotFoundError) throw new Error(`Model "${config.model}" not found. Check CLAUDE_MODEL in .env.`);
       if (e instanceof Anthropic.AuthenticationError) throw new Error("Claude API key is missing or invalid. Check ANTHROPIC_API_KEY in .env.");
       throw e;

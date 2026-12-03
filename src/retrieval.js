@@ -16,10 +16,39 @@ export class HistoryIndex {
     for (const d of this.docs) for (const t of new Set(d)) this.df.set(t, (this.df.get(t) || 0) + 1);
   }
 
+  /** Loads your imported history plus everything learned live since. */
   static load() {
-    if (!fs.existsSync(config.historyFile)) return new HistoryIndex([]);
-    const { pairs } = JSON.parse(fs.readFileSync(config.historyFile, "utf8"));
-    return new HistoryIndex(pairs);
+    const pairs = fs.existsSync(config.historyFile) ? JSON.parse(fs.readFileSync(config.historyFile, "utf8")).pairs : [];
+    let live = [];
+    if (fs.existsSync(config.livePairsFile)) {
+      live = fs
+        .readFileSync(config.livePairsFile, "utf8")
+        .split("\n")
+        .filter(Boolean)
+        .map((l) => {
+          try {
+            return JSON.parse(l);
+          } catch {
+            return null;
+          }
+        })
+        .filter(Boolean);
+    }
+    const index = new HistoryIndex(pairs.concat(live));
+    index.liveCount = live.length;
+    return index;
+  }
+
+  /** Adds a newly learned (their message -> your reply) pair and saves it. */
+  learn(pair) {
+    const doc = tokenize(pair.prompt);
+    this.avgLen = (this.avgLen * this.docs.length + doc.length) / (this.docs.length + 1);
+    this.pairs.push(pair);
+    this.docs.push(doc);
+    for (const t of new Set(doc)) this.df.set(t, (this.df.get(t) || 0) + 1);
+    this.liveCount = (this.liveCount || 0) + 1;
+    fs.mkdirSync(config.dataDir, { recursive: true });
+    fs.appendFileSync(config.livePairsFile, JSON.stringify(pair) + "\n");
   }
 
   /** Top-k pairs most similar to `query`; pairs from `chatName` get a boost. */
@@ -44,6 +73,7 @@ export class HistoryIndex {
       if (score > 0) {
         if (wantChat && this.pairs[i].chat.toLowerCase() === wantChat) score *= 1.5;
         if (this.pairs[i].group) score *= 0.7; // 1-on-1 replies are closer to what the bot does, prefer them
+        if (this.pairs[i].live) score *= 1.2; // recent replies show how you text *now*
         scored.push([score, i]);
       }
     }

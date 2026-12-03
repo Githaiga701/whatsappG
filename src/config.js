@@ -48,6 +48,11 @@ export const config = {
   styleFile: path.join(root, "data", "style.md"),
   stateFile: path.join(root, "data", "state.json"),
   logFile: path.join(root, "data", "replies.log.jsonl"),
+  livePairsFile: path.join(root, "data", "live-pairs.jsonl"),     // replies you type, learned as you go
+  botSentFile: path.join(root, "data", "bot-sent.json"),          // IDs of messages the bot sent (not learned from)
+  mediaCacheFile: path.join(root, "data", "media-cache.json"),    // voice-note transcripts and photo descriptions
+  peopleDir: path.join(root, "data", "people"),                   // memory notes per person
+  stickersDir: path.join(root, "data", "stickers"),               // your saved stickers
   // WhatsApp login is saved here (not a hidden folder, so snap Chromium on ARM servers can use it)
   sessionDir: path.join(root, "wa-session"),
 
@@ -83,4 +88,30 @@ export const config = {
   takeoverMs: Number(process.env.TAKEOVER_MINUTES || 45) * 60 * 1000,
   maxRepliesPerHour: Number(process.env.MAX_REPLIES_PER_HOUR || 15),
   notifySelfOnReply: (process.env.NOTIFY_SELF_ON_REPLY || "true") === "true",
+
+  // Keep learning from replies you type yourself
+  learnLive: (process.env.LEARN_LIVE || "true") === "true",
+  // Wait this long after you stop typing before learning from your reply
+  learnAfterMs: Number(process.env.LEARN_AFTER_SECONDS || 120) * 1000,
+  // Update the memory notes for a person after the chat has been quiet this long
+  memoryAfterMs: Number(process.env.MEMORY_AFTER_MINUTES || 15) * 60 * 1000,
+  memoryEnabled: (process.env.MEMORY || "true") === "true",
+  // Look at photos and stickers people send
+  seeImages: (process.env.SEE_IMAGES || "true") === "true",
+  // Let the bot send stickers from your saved library
+  sendStickers: (process.env.SEND_STICKERS || "true") === "true",
+
+  // Voice-note transcription (OpenAI-style /audio/transcriptions API)
+  transcribe: (() => {
+    const p = (process.env.TRANSCRIBE_PROVIDER || "groq").trim().toLowerCase();
+    const urls = { groq: "https://api.groq.com/openai/v1", openai: "https://api.openai.com/v1", custom: "" };
+    const models = { groq: "whisper-large-v3", openai: "whisper-1", custom: "" };
+    return {
+      provider: p,
+      baseUrl: (process.env.TRANSCRIBE_BASE_URL || "").trim() || urls[p] || "",
+      model: (process.env.TRANSCRIBE_MODEL || "").trim() || models[p] || "",
+      // reuse AI_API_KEY if the main AI is the same provider
+      apiKey: (process.env.TRANSCRIBE_API_KEY || "").trim() || (provider === p ? (process.env.AI_API_KEY || "").trim() : ""),
+    };
+  })(),
 };

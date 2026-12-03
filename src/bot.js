@@ -1,8 +1,13 @@
 // The WhatsApp side: logs in as a linked device on your number, watches incoming
 // messages, and replies in your voice.
 //
-// Control it from your phone by sending commands to yourself ("Message yourself" chat):
-//   /pause  /resume  /status  /allow 2547...  /remove 2547...  /block 2547...  /mode allowlist|contacts  /help
+// It also:
+//   - understands voice notes, photos and stickers (turned into text for the AI)
+//   - learns from replies you type yourself, as you go
+//   - keeps short notes about each person so it stays consistent
+//   - sends stickers from your saved library (forward stickers to "Message yourself" to save them)
+//
+// Control it from your phone by sending commands to yourself ("Message yourself" chat). /help lists them.
 
 import fs from "node:fs";
 import pkg from "whatsapp-web.js";
@@ -14,12 +19,22 @@ import { HistoryIndex } from "./retrieval.js";
 import { decideReply } from "./brain.js";
 import { describeAI } from "./ai.js";
 import { findBrowser } from "./browser.js";
+import { messageText } from "./media.js";
+import { canTranscribe } from "./transcribe.js";
+import { getMemory, updateMemory, forgetMemory, listMemories } from "./memory.js";
+import { listStickers, addSticker, removeSticker, stickerData } from "./stickers.js";
 
-const { Client, LocalAuth } = pkg;
+const { Client, LocalAuth, MessageMedia } = pkg;
 
 const history = HistoryIndex.load();
 const myName = config.myName || (fs.existsSync(config.historyFile) ? JSON.parse(fs.readFileSync(config.historyFile, "utf8")).me : "") || "me";
-console.log(`Loaded ${history.pairs.length} past reply examples. Replying as "${myName}" using ${describeAI()}.`);
+console.log(
+  `Loaded ${history.pairs.length} past reply examples (${history.liveCount || 0} learned live). Replying as "${myName}" using ${describeAI()}.`
+);
+console.log(
+  `Voice notes: ${canTranscribe() ? "on (" + config.transcribe.provider + ")" : "off (set TRANSCRIBE_API_KEY)"} · Photos/stickers: ${config.seeImages ? "on" : "off"} · ` +
+    `Saved stickers: ${listStickers().length} · Learning: ${config.learnLive ? "on" : "off"} · Notes: ${config.memoryEnabled ? "on" : "off"}`
+);
 
 const browserPath = findBrowser();
 if (browserPath) console.log(`Browser: ${browserPath}`);
@@ -37,10 +52,35 @@ const client = new Client({
 let myId = "";
 const myIds = new Set();         // your own chat IDs (phone and private ID), for "Message yourself"
 const recentSkips = [];          // last few skipped messages and why, shown by /status
-const pending = new Map();      // chatId -> debounce timer
+const pending = new Map();       // chatId -> debounce timer
 const takeoverUntil = new Map(); // chatId -> timestamp: you replied yourself, bot stays out
 const sentLog = new Map();       // chatId -> [timestamps] for rate limiting
-const botSent = new Set();       // "chatId|text" of messages the bot itself sent
+const botSent = new Set();       // "chatId|text" of messages the bot is sending right now
+const learnTimers = new Map();   // chatId -> timer: learn from what you typed once you're done
+const memoryTimers = new Map();  // chatId -> timer: update notes once the chat goes quiet
+const phoneOf = new Map();       // chatId -> their phone number (for /notes 07...)
+const activeChats = new Set();   // chats the bot is allowed to reply in (notes are kept only for these)
+
+// IDs of every message the bot sent, saved so it never "learns" from its own replies
+let botSentIds = new Set();
+try {
+  if (fs.existsSync(config.botSentFile)) botSentIds = new Set(JSON.parse(fs.readFileSync(config.botSentFile, "utf8")));
+} catch {}
+let botSentSaveTimer = null;
+function rememberSent(sent) {
+  const id = sent?.id?._serialized;
+  if (!id) return;
+  botSentIds.add(id);
+  clearTimeout(botSentSaveTimer);
+  botSentSaveTimer = setTimeout(() => {
+    const ids = [...botSentIds].slice(-3000);
+    botSentIds = new Set(ids);
+    fs.mkdirSync(config.dataDir, { recursive: true });
+    fs.writeFileSync(config.botSentFile, JSON.stringify(ids));
+  }, 1000);
+}
+// Replies already learned (so a restart doesn't learn them twice)
+const learnedIds = new Set(history.pairs.filter((p) => p.id).map((p) => p.id));
 
 const log = (...a) => console.log(new Date().toLocaleTimeString("en-KE", { timeZone: config.timezone }), ...a);
 const toSelf = (text) => myId && client.sendMessage(myId, text).catch((e) => log("Couldn't message you:", e.message));
@@ -58,6 +98,29 @@ const chatIdOf = async (msg, fallback) => {
 };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const fmtTime = (ts) => new Date(ts * 1000).toLocaleTimeString("en-KE", { timeZone: config.timezone, hour: "2-digit", minute: "2-digit" });
+const isOtherChat = (id) => id.endsWith("@g.us") || id.endsWith("@broadcast") || id.endsWith("@newsletter");
+// What the bot remembers about a message it is sending, to recognise it in message_create
+const sentKey = (chatId, msg) => `${chatId}|${msg.type === "chat" ? msg.body : "[" + msg.type + "]"}`;
+
+// Message types that are part of a conversation (others are calls, system notices, deleted messages...)
+const CONVO_TYPES = new Set(["chat", "ptt", "audio", "image", "sticker", "video", "document", "location", "vcard"]);
+// Incoming types the bot can understand and reply to
+const UNDERSTOOD = new Set(["chat", "ptt", "audio", "image", "sticker"]);
+
+/**
+ * Loads a chat as text, oldest first. Media in the last `processLast` messages is
+ * transcribed/described; older media shows as a placeholder (or the cached text).
+ */
+async function loadChat(chat, limit = 30, processLast = 6) {
+  const raw = (await chat.fetchMessages({ limit })).filter((m) => CONVO_TYPES.has(m.type));
+  const out = [];
+  for (const [i, m] of raw.entries()) {
+    const text = (await messageText(m, { process: i >= raw.length - processLast })).trim();
+    if (!text) continue;
+    out.push({ who: m.fromMe ? "me" : "them", text, ts: m.timestamp, id: m.id._serialized, type: m.type });
+  }
+  return out;
+}
 
 client.on("qr", (qr) => {
   console.log("\nScan this with WhatsApp on your phone: Settings → Linked devices → Link a device\n");
@@ -85,28 +148,123 @@ client.on("ready", async () => {
 // Fires for every message, including ones YOU send from your phone.
 client.on("message_create", async (msg) => {
   if (!msg.fromMe) return;
+  try {
+    // "Message yourself": commands, and stickers to save
+    if (myIds.has(msg.to) || msg.to === msg.from) {
+      if (msg.type === "chat" && msg.body.startsWith("/")) await handleCommand(msg.body.trim());
+      else if (msg.type === "sticker") await saveSticker(msg, "saved", true);
+      return;
+    }
+    if (isOtherChat(msg.to)) return;
+    const chatId = await chatIdOf(msg, msg.to);
 
-  // Commands to yourself
-  if (myIds.has(msg.to) || msg.to === msg.from) {
-    if (msg.body.startsWith("/")) await handleCommand(msg.body.trim());
-    return;
+    // Was this sent by the bot?
+    const key = sentKey(chatId, msg);
+    if (botSent.has(key)) { botSent.delete(key); return; }
+
+    // You replied yourself → bot backs off this chat for a while
+    takeoverUntil.set(chatId, Date.now() + config.takeoverMs);
+    if (pending.has(chatId)) { clearTimeout(pending.get(chatId)); pending.delete(chatId); }
+    log(`You replied in ${chatId} yourself - bot quiet there for ${config.takeoverMs / 60000} min.`);
+
+    // A sticker you chose to send is one you like
+    if (msg.type === "sticker") saveSticker(msg, "you", false).catch(() => {});
+
+    // Learn from what you typed, once you've finished (you may send a few messages)
+    if (config.learnLive) {
+      clearTimeout(learnTimers.get(chatId));
+      learnTimers.set(chatId, setTimeout(() => {
+        learnTimers.delete(chatId);
+        learnFromChat(chatId).catch((e) => log("Couldn't learn from your reply:", e.message));
+      }, config.learnAfterMs));
+    }
+    if (activeChats.has(chatId) || getMemory(chatId)) scheduleMemory(chatId);
+  } catch (e) {
+    log("Error handling your message:", e.message);
   }
-  if (msg.to.endsWith("@g.us") || msg.to.endsWith("@broadcast") || msg.to.endsWith("@newsletter")) return;
-  const chatId = await chatIdOf(msg, msg.to);
-  // Was this sent by the bot?
-  const key = `${chatId}|${msg.body}`;
-  if (botSent.has(key)) { botSent.delete(key); return; }
-
-  // You replied yourself → bot backs off this chat for a while
-  takeoverUntil.set(chatId, Date.now() + config.takeoverMs);
-  if (pending.has(chatId)) { clearTimeout(pending.get(chatId)); pending.delete(chatId); }
-  log(`You replied in ${chatId} yourself - bot quiet there for ${config.takeoverMs / 60000} min.`);
 });
+
+async function saveSticker(msg, source, confirm) {
+  if (!msg.hasMedia) return;
+  const media = await msg.downloadMedia();
+  if (!media?.data) return;
+  const { sticker, isNew } = await addSticker(media.data, media.mimetype, source);
+  if (isNew) log(`Saved sticker ${sticker.id}: ${sticker.description}`);
+  if (confirm) {
+    toSelf(isNew
+      ? `🏷️ Saved sticker *${sticker.id}*: ${sticker.description}\n(/unsticker ${sticker.id} to remove)`
+      : `🏷️ Already saved as *${sticker.id}*`);
+  }
+}
+
+/**
+ * Turns your latest manual reply in a chat into a new example: what they said → what you said.
+ */
+async function learnFromChat(chatId) {
+  const chat = await client.getChatById(chatId);
+  if (chat.isGroup) return;
+  const msgs = await loadChat(chat, 40, 8);
+  // your latest block of messages
+  let end = msgs.length - 1;
+  while (end >= 0 && msgs[end].who !== "me") end--;
+  if (end < 0) return;
+  let start = end;
+  while (start > 0 && msgs[start - 1].who === "me") start--;
+  const mine = msgs.slice(start, end + 1);
+  // only messages you typed (not the bot), with real words in them
+  if (mine.some((m) => botSentIds.has(m.id))) return;
+  const reply = mine.filter((m) => m.type === "chat").map((m) => m.text).join("\n");
+  if (!reply.trim()) return;
+  const lastId = mine[mine.length - 1].id;
+  if (learnedIds.has(lastId)) return;
+
+  // what came before, grouped into turns (stop at a gap of 6 hours)
+  const turns = [];
+  for (let i = start - 1; i >= 0 && turns.length < 4; i--) {
+    if (msgs[i + 1].ts - msgs[i].ts > 6 * 3600) break;
+    const last = turns[0];
+    if (last && last.who === msgs[i].who) last.text = msgs[i].text + "\n" + last.text;
+    else turns.unshift({ who: msgs[i].who, text: msgs[i].text });
+  }
+  if (!turns.length || turns[turns.length - 1].who !== "them") return; // only real replies
+
+  learnedIds.add(lastId);
+  history.learn({
+    chat: chat.name || "",
+    source: "whatsapp",
+    group: false,
+    live: true,
+    context: turns,
+    prompt: turns.filter((t) => t.who === "them").slice(-2).map((t) => t.text).join("\n"),
+    reply,
+    ts: mine[0].ts * 1000,
+    id: lastId,
+  });
+  log(`📚 Learned from your reply to ${chat.name}: ${JSON.stringify(reply.slice(0, 60))}`);
+}
+
+/** Update the notes about this person once the chat has been quiet for a while. */
+function scheduleMemory(chatId, name) {
+  if (!config.memoryEnabled) return;
+  clearTimeout(memoryTimers.get(chatId));
+  memoryTimers.set(chatId, setTimeout(async () => {
+    memoryTimers.delete(chatId);
+    try {
+      const chat = await client.getChatById(chatId);
+      const msgs = await loadChat(chat, 60, 0);
+      const who = name || chat.name || "them";
+      const updated = await updateMemory(chatId, who, myName, msgs.map((m) => ({ who: m.who, text: m.text, ts: m.ts * 1000 })), phoneOf.get(chatId) || "");
+      if (updated) log(`📝 Updated notes about ${who}`);
+    } catch (e) {
+      log("Couldn't update notes:", e.message);
+    }
+  }, config.memoryAfterMs));
+}
 
 // Incoming messages from other people
 client.on("message", async (msg) => {
   try {
-    if (msg.fromMe || msg.isStatus || msg.from === "status@broadcast" || msg.from.endsWith("@g.us") || msg.from.endsWith("@newsletter") || msg.from.endsWith("@broadcast")) return;
+    if (msg.fromMe || msg.isStatus || msg.from === "status@broadcast" || isOtherChat(msg.from)) return;
 
     const sender = await resolveSender(client, msg);
     const name = sender.name;
@@ -126,15 +284,18 @@ client.on("message", async (msg) => {
     if (s.mode === "contacts" && !sender.isMyContact) return skip(who, "not saved in your contacts");
 
     const chatId = await chatIdOf(msg, msg.from);
+    if (sender.phone) phoneOf.set(chatId, sender.phone);
+    activeChats.add(chatId);
+    scheduleMemory(chatId, name);
     if ((takeoverUntil.get(chatId) || 0) > Date.now()) return skip(who, "you replied there yourself recently");
 
-    if (msg.type !== "chat") {
-      // Voice notes, photos, stickers... the bot can't see these
-      if (["ptt", "audio", "image", "video", "document"].includes(msg.type)) {
-        toSelf(`📎 ${name} sent a ${msg.type === "ptt" ? "voice note" : msg.type} - not auto-replied.`);
-      }
+    if (!UNDERSTOOD.has(msg.type)) {
+      if (["video", "document"].includes(msg.type)) toSelf(`📎 ${name} sent a ${msg.type} - not auto-replied.`);
       return skip(who, `${msg.type} messages aren't auto-replied`);
     }
+
+    // Start transcribing/describing media straight away, while we wait for them to finish typing
+    if (msg.type !== "chat") messageText(msg, { process: true }).then((t) => log(`   ${name}: ${t.slice(0, 120)}`)).catch(() => {});
 
     // Debounce: people often send several messages in a row. Wait for them to finish.
     log(`   will reply to ${name} in ${config.debounceMs / 1000}s unless they keep typing...`);
@@ -160,10 +321,7 @@ async function respond(chatId, name) {
   if (recent.length >= config.maxRepliesPerHour) return skip(name, `already replied ${recent.length} times this hour (MAX_REPLIES_PER_HOUR)`);
 
   const chat = await client.getChatById(chatId);
-  const raw = await chat.fetchMessages({ limit: 30 });
-  const transcript = raw
-    .filter((m) => m.type === "chat" && m.body)
-    .map((m) => ({ who: m.fromMe ? "me" : "them", text: m.body, time: fmtTime(m.timestamp) }));
+  const transcript = (await loadChat(chat, 30, 6)).map((m) => ({ ...m, time: fmtTime(m.ts) }));
   if (!transcript.length) return skip(name, "couldn't load the chat");
   if (transcript[transcript.length - 1].who === "me") return skip(name, "you already answered");
 
@@ -178,8 +336,9 @@ async function respond(chatId, name) {
     myName,
     contactName: name,
     transcript: transcript.slice(-20),
-    similar: history.search(query, 8, name),
-    withPerson: history.fromChat(name, 6),
+    similar: history.search(query, 8, chat.name || name),
+    withPerson: history.fromChat(chat.name || name, 6),
+    notes: config.memoryEnabled ? getMemory(chatId)?.notes || "" : "",
   });
 
   // You may have jumped in while the AI was thinking
@@ -203,20 +362,48 @@ async function respond(chatId, name) {
     await sleep(Math.min(12000, Math.max(2000, text.length * 200)) + Math.random() * 1500);
     if ((takeoverUntil.get(chatId) || 0) > Date.now()) break;
     botSent.add(`${chatId}|${text}`);
-    await client.sendMessage(chatId, text);
+    rememberSent(await client.sendMessage(chatId, text));
     if (i < decision.messages.length - 1) await sleep(800 + Math.random() * 1500);
   }
   await chat.clearState().catch(() => {});
-  sentLog.set(chatId, [...recent, Date.now()]);
-  log(`→ ${name}: ${decision.messages.join(" | ")}`);
-  if (config.notifySelfOnReply) {
-    toSelf(`🤖 Replied to *${name}*\nThey: "${query.slice(0, 200)}"\nBot: "${decision.messages.join(" / ")}"\nVibe: ${decision.reason}`);
+
+  let stickerNote = "";
+  if (decision.sticker && (takeoverUntil.get(chatId) || 0) <= Date.now()) {
+    const st = stickerData(decision.sticker);
+    if (st) {
+      await sleep(1000 + Math.random() * 2000);
+      botSent.add(`${chatId}|[sticker]`);
+      try {
+        rememberSent(await client.sendMessage(chatId, new MessageMedia(st.mimetype || "image/webp", st.data), { sendMediaAsSticker: true }));
+        stickerNote = ` + sticker ${st.id} (${st.description})`;
+      } catch (e) {
+        botSent.delete(`${chatId}|[sticker]`);
+        log(`Couldn't send sticker ${st.id}:`, e.message);
+      }
+    }
   }
+
+  sentLog.set(chatId, [...recent, Date.now()]);
+  scheduleMemory(chatId, name);
+  log(`→ ${name}: ${decision.messages.join(" | ")}${stickerNote}`);
+  if (config.notifySelfOnReply) {
+    toSelf(`🤖 Replied to *${name}*\nThey: "${query.slice(0, 200)}"\nBot: "${decision.messages.join(" / ")}"${stickerNote}\nVibe: ${decision.reason}`);
+  }
+}
+
+/** Finds saved notes by number or name */
+function findMemory(q) {
+  const digits = normalizeNumber(q);
+  const lower = q.toLowerCase();
+  return listMemories().find(
+    (m) => (digits && (m.phone === digits || m.chatId.startsWith(digits + "@"))) || (!digits && m.name?.toLowerCase().includes(lower))
+  );
 }
 
 async function handleCommand(text) {
   const [cmd, ...args] = text.split(/\s+/);
   const arg = normalizeNumber(args[0]);
+  const rest = args.join(" ").trim();
   switch (cmd.toLowerCase()) {
     case "/pause": setPaused(true); return toSelf("⏸️ Auto-reply paused. /resume to turn back on.");
     case "/resume": setPaused(false); return toSelf("▶️ Auto-reply resumed.");
@@ -240,18 +427,47 @@ async function handleCommand(text) {
       if (!["allowlist", "contacts"].includes(args[0])) return toSelf("Usage: /mode allowlist   or   /mode contacts");
       setMode(args[0]);
       return toSelf(`Mode set to ${args[0]}`);
+    case "/notes": {
+      if (!rest) {
+        const all = listMemories();
+        return toSelf(all.length
+          ? `📝 Notes on ${all.length} people:\n${all.map((m) => `• ${m.name}${m.phone ? " (" + m.phone + ")" : ""}`).join("\n")}\n\nSend /notes <number or name> to read one.`
+          : "📝 No notes yet. They're written after a chat with someone goes quiet.");
+      }
+      const m = findMemory(rest);
+      if (!m) return toSelf(`No notes about "${rest}" yet.`);
+      return toSelf(`📝 *${m.name}* (updated ${new Date(m.updated).toLocaleString("en-KE", { timeZone: config.timezone })})\n\n${m.notes}`);
+    }
+    case "/forget": {
+      if (!rest) return toSelf("Usage: /forget 0712345678   (or their name)");
+      const m = findMemory(rest);
+      if (!m || !forgetMemory(m.chatId)) return toSelf(`No notes about "${rest}".`);
+      return toSelf(`🧹 Forgot everything noted about ${m.name}.`);
+    }
+    case "/stickers": {
+      const all = listStickers();
+      if (!all.length) return toSelf("🏷️ No saved stickers yet. Forward stickers you like to this chat to save them.");
+      return toSelf(`🏷️ ${all.length} saved stickers:\n${all.map((s) => `${s.id}: ${s.description}`).join("\n")}`.slice(0, 4000));
+    }
+    case "/unsticker": {
+      const id = (args[0] || "").toLowerCase();
+      if (!id) return toSelf("Usage: /unsticker s3");
+      return toSelf(removeSticker(id) ? `🗑️ Removed sticker ${id}` : `No sticker called ${id}. Send /stickers to see them.`);
+    }
     case "/status": {
       const s = getState();
       return toSelf(
         `🤖 ${s.paused ? "PAUSED" : "ON"} · mode: ${s.mode} · AI: ${describeAI()}\n` +
           `Allowlist: ${s.allowlist.join(", ") || "(empty)"}\nBlocklist: ${s.blocklist.join(", ") || "(empty)"}\n` +
-          `Past examples loaded: ${history.pairs.length}` +
+          `Past examples: ${history.pairs.length} (${history.liveCount || 0} learned from you live)\n` +
+          `Voice notes: ${canTranscribe() ? "on" : "off"} · Photos: ${config.seeImages ? "on" : "off"} · Stickers saved: ${listStickers().length} · People with notes: ${listMemories().length}` +
           (recentSkips.length ? `\n\nRecently skipped:\n${recentSkips.join("\n")}` : "")
       );
     }
     default:
       return toSelf(
-        "Commands:\n/pause · /resume · /status\n/allow 07… · /remove 07…\n/block 07… · /unblock 07…\n/mode allowlist | contacts"
+        "Commands:\n/pause · /resume · /status\n/allow 07… · /remove 07…\n/block 07… · /unblock 07…\n/mode allowlist | contacts\n" +
+          "/notes · /notes 07… · /forget 07…\n/stickers · /unsticker s3\n\nForward a sticker here to save it for the bot."
       );
   }
 }

@@ -4,7 +4,8 @@ import { askClaude } from "./claude.js";
 import { askOpenAICompat } from "./openaiCompat.js";
 
 /**
- * @param {{system:string, user:string, maxTokens:number, effort?:string, schema?:object}} opts
+ * @param {{system:string, user:string, maxTokens:number, effort?:string, schema?:object,
+ *          images?:{mediaType:string, data:string}[]}} opts   images = base64, for photos/stickers
  * @returns {Promise<{text:string, refused:boolean}>}
  */
 export function askAI(opts) {

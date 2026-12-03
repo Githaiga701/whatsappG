@@ -9,6 +9,8 @@ import { findBrowser } from "../src/browser.js";
 import { describeAI } from "../src/ai.js";
 import { HistoryIndex } from "../src/retrieval.js";
 import { decideReply } from "../src/brain.js";
+import { canTranscribe } from "../src/transcribe.js";
+import { listStickers } from "../src/stickers.js";
 
 let problems = 0;
 const ok = (m) => console.log(`  ✅ ${m}`);
@@ -49,6 +51,14 @@ if (fs.existsSync(config.styleFile)) ok("Style guide found (data/style.md)");
 else warn("No data/style.md yet: run `npm run profile` (the bot works without it, but sounds less like you)");
 const myName = config.myName || (fs.existsSync(config.historyFile) ? JSON.parse(fs.readFileSync(config.historyFile, "utf8")).me : "") || "me";
 ok(`Replying as "${myName}"`);
+if (history.liveCount) ok(`${history.liveCount} replies learned from you live`);
+
+console.log("\nVoice notes, photos, stickers");
+if (canTranscribe()) ok(`Voice notes: on (${config.transcribe.provider}, ${config.transcribe.model})`);
+else if (config.transcribe.provider === "off") ok("Voice notes: off (TRANSCRIBE_PROVIDER=off)");
+else warn("Voice notes: off. Get a free key at https://console.groq.com/keys and set TRANSCRIBE_API_KEY in .env");
+ok(`Photos and stickers: ${config.seeImages ? "described by your AI (needs a model that can see images)" : "off (SEE_IMAGES=false)"}`);
+ok(`Saved stickers: ${listStickers().length}${listStickers().length ? "" : " (forward stickers to Message yourself to save them)"}`);
 
 console.log("\nBrowser");
 const b = findBrowser();

@@ -90,21 +90,43 @@ Open your **"Message yourself"** chat in WhatsApp and send:
 | `/block 0712345678` | Never reply to this number |
 | `/mode contacts` | Reply to anyone saved in your contacts (blocklist still applies) |
 | `/mode allowlist` | Only reply to the allowlist |
+| `/notes` | List the people the bot keeps notes on |
+| `/notes 0712345678` | Read the notes about someone (a name works too) |
+| `/forget 0712345678` | Delete the notes about someone |
+| `/stickers` | List your saved stickers |
+| `/unsticker s3` | Remove a saved sticker |
+| *(forward a sticker here)* | Saves it so the bot can send it |
 
 **Didn't reply to someone?** Send `/status`, or look at the terminal / `pm2 logs whatsapp-bot`. Every incoming message is logged with the reason it was skipped. If WhatsApp hides someone's number (it shows a "private ID" instead), the log tells you the exact `/allow …` command to send.
 
 It also sends you a note in that chat:
 - 🤖 every time it replies (turn off with `NOTIFY_SELF_ON_REPLY=false`)
 - ⚠️ when it decided **not** to reply and you should (money, serious news, someone asking "is this a bot?", or anything it isn't sure about)
-- 📎 when someone sent a voice note or photo it can't see
+- 📎 when someone sent a video or document (it can't open those)
 
-**If you reply yourself in a chat**, the bot stays out of that chat for 45 minutes (`TAKEOVER_MINUTES`).
+**If you reply yourself in a chat**, the bot stays out of that chat for a while (`TAKEOVER_MINUTES`, 30 by default in `.env.example`).
 
 ## How it replies
 - **Reads the room:** it works out the mood and who the person is to you, then matches it. It jokes back at banter, keeps it short with someone giving dry replies, stays respectful with family, and **flirts back when someone flirts with you** (playful, matching their level, never explicit).
 - **Usually one message:** it only sends a second message when that's natural, not every time.
 - **Emojis when they add something:** any emoji that fits, not just the ones you've used before, and not in every message.
 - Each 🤖 note in "Message yourself" includes the vibe it read, so you can see why it replied the way it did.
+
+## It gets better as you use it
+
+**Learns from your own replies.** Whenever you type a reply yourself (in any one-on-one chat), the bot waits until you've finished, then saves "what they said → what you replied" as a new example. Newer examples count a bit more, because they show how you text *now*. They're kept in `data/live-pairs.jsonl`. Its own replies are never learned from. Turn off with `LEARN_LIVE=false`.
+
+**Remembers people.** After a chat goes quiet for 15 minutes (`MEMORY_AFTER_MINUTES`), it writes a few private notes about that person: who they are to you, what's going on with them, plans, and what "you" told them. The next reply uses them, so it doesn't contradict itself or forget that they have an exam on Friday. Notes are only kept for people the bot is allowed to reply to. Read them with `/notes 07…`, delete with `/forget 07…`, or turn off with `MEMORY=false`.
+
+**Understands voice notes.** Voice notes are turned into text, then answered like any message. This uses Groq's Whisper, which is free and handles English, Kiswahili and Sheng:
+1. Get a free key at https://console.groq.com/keys
+2. Put it in `.env` as `TRANSCRIBE_API_KEY=...` (if your main AI is already Groq, it reuses `AI_API_KEY`)
+
+Without a key, voice notes still arrive but the bot can't hear them, so it usually alerts you instead of replying.
+
+**Sees photos and stickers.** Photos and stickers are described by your AI model, then answered (it'll react to the outfit, the food, the meme). This needs a model that can see images: all Claude models, Gemini, and OpenAI's do. Many free OpenRouter models can't; if yours can't, set `SEE_IMAGES=false`.
+
+**Sends your stickers.** Open "Message yourself" and **forward the stickers you like** there. Each one is saved and described once, and the bot can then send one when it fits (a laugh, a flirty look), now and then rather than every time. Stickers you send to people yourself are saved too. `/stickers` lists them, `/unsticker s3` removes one, `SEND_STICKERS=false` turns it off.
 
 ## What it will never do
 - Reply in groups, statuses or channels
@@ -159,13 +181,21 @@ On older Ubuntu releases (22.04), the library names don't end in `t64` (for exam
 | `data/style.md` | How you text. **Edit this.** |
 | `data/replies.log.jsonl` | Everything the bot decided and sent |
 | `data/state.json` | Allowlist, blocklist and paused state set by commands |
+| `data/live-pairs.jsonl` | Replies you typed yourself, learned as you go |
+| `data/people/` | The notes about each person |
+| `data/stickers/` | Your saved stickers and their descriptions |
+| `data/media-cache.json` | Voice-note transcripts and photo descriptions (so each is only done once) |
 | `src/bot.js` | WhatsApp connection and safety rules |
 | `src/brain.js` | The instructions given to the AI |
 | `src/ai.js` | Picks the AI provider from `.env` |
 | `src/claude.js` | Claude API calls (works with any Claude model) |
 | `src/openaiCompat.js` | OpenRouter / Gemini / Groq / Ollama / OpenAI calls |
+| `src/media.js` | Turns voice notes, photos and stickers into text |
+| `src/transcribe.js` | Voice-note transcription (Groq / OpenAI Whisper) |
+| `src/memory.js` | The notes about each person |
+| `src/stickers.js` | Your sticker library |
 | `src/otherSources.js` | Reads the Instagram / Facebook / Telegram / X exports |
 | `scripts/models.js` | `npm run models`: lists the models your provider offers |
 
 ## Privacy
-Your exported chats include other people's messages. They stay on your machine or server, and only the few relevant snippets are sent to the AI provider for each reply. Free providers may keep or train on that data; see [docs/MODELS.md](docs/MODELS.md#️-privacy-with-free-models). Don't commit `chats/`, `profiles/`, `data/`, `.env` or `wa-session/` anywhere (they're already in `.gitignore`).
+Your exported chats include other people's messages. They stay on your machine or server, and only the few relevant snippets are sent to the AI provider for each reply. Voice notes go to the transcription provider (Groq by default) and photos to your AI provider, to be turned into text. Free providers may keep or train on that data; see [docs/MODELS.md](docs/MODELS.md#️-privacy-with-free-models). Don't commit `chats/`, `profiles/`, `data/`, `.env` or `wa-session/` anywhere (they're already in `.gitignore`).

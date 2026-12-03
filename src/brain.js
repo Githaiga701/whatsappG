@@ -3,6 +3,7 @@
 import fs from "node:fs";
 import { config } from "./config.js";
 import { askAI, parseJson } from "./ai.js";
+import { stickersForPrompt, listStickers } from "./stickers.js";
 
 const REPLY_SCHEMA = {
   type: "object",
@@ -18,9 +19,13 @@ const REPLY_SCHEMA = {
       items: { type: "string" },
       description: "The WhatsApp message(s) to send, in order. Usually exactly one; 2-3 only when splitting is genuinely natural. Empty unless action is reply.",
     },
+    sticker: {
+      type: "string",
+      description: 'ID of a saved sticker to send after the messages (e.g. "s4"), or "" for none',
+    },
     reason: { type: "string", description: "Short note for the owner explaining the decision" },
   },
-  required: ["action", "messages", "reason"],
+  required: ["action", "messages", "sticker", "reason"],
   additionalProperties: false,
 };
 
@@ -72,8 +77,10 @@ ${loadStyle()}
    - they ask if they're talking to a bot/AI/auto-reply, or seem suspicious. Never deny being a bot - hand off instead.
    - you're unsure what they mean or what ${myName} would say
 9. Choose "ignore" when nothing needs a reply (they said "ok", "sawa", sent a thumbs up, or the conversation has naturally ended).
-10. Don't repeat what ${myName} already said earlier in the chat.
-11. In "reason", briefly name the vibe you read (e.g. "flirty, matched their energy", "banter", "dry replies, kept it short").`;
+10. Don't repeat what ${myName} already said earlier in the chat. Stay consistent with what ${myName} has told this person before (see the notes about them).
+11. Voice notes, photos and stickers appear as text in brackets, e.g. "[voice note] niko njiani" or "[photo: ...]". Respond to what they actually said or showed, the way ${myName} would (react to the photo, answer the voice note). Don't mention that it was transcribed or described.
+12. Stickers: if a saved sticker from the list fits the moment better than words or an emoji (a reaction, a laugh, a flirty look), set "sticker" to its ID. It's sent after your messages, and "messages" can be empty if the sticker alone is the perfect reply. Use them now and then, not every time, and only IDs from the list.
+13. In "reason", briefly name the vibe you read (e.g. "flirty, matched their energy", "banter", "dry replies, kept it short").`;
 }
 
 function formatExamples(examples, myName) {
@@ -96,7 +103,7 @@ function formatExamples(examples, myName) {
  * @param {object[]} p.similar     past exchanges similar to the new message
  * @param {object[]} p.withPerson  past exchanges with this same person
  */
-export async function decideReply({ myName, contactName, transcript, similar, withPerson }) {
+export async function decideReply({ myName, contactName, transcript, similar, withPerson, notes = "" }) {
   const now = new Date().toLocaleString("en-KE", { timeZone: config.timezone, weekday: "long", hour: "2-digit", minute: "2-digit" });
   const convo = transcript.map((m) => `[${m.time}] ${m.who === "me" ? myName : contactName}: ${m.text}`).join("\n");
 
@@ -110,12 +117,24 @@ ${formatExamples(similar, myName) || "(none found)"}
 ${formatExamples(withPerson, myName) || "(no exported history with this person)"}
 </past_chats_with_${contactName.replace(/\W+/g, "_")}>
 
+<notes_about_${contactName.replace(/\W+/g, "_")}>
+${notes || "(no notes yet)"}
+</notes_about_${contactName.replace(/\W+/g, "_")}>
+${
+  config.sendStickers && listStickers().length
+    ? `
+<saved_stickers>
+${stickersForPrompt()}
+</saved_stickers>
+`
+    : ""
+}
 <current_conversation>
 ${convo}
 </current_conversation>
 
 Read the room first (who they are to ${myName}, and the vibe right now), then decide what ${myName} would do and write the reply in their exact style.
-Answer with only a JSON object: {"action": "reply" | "handoff" | "ignore", "messages": ["..."], "reason": "..."}`;
+Answer with only a JSON object: {"action": "reply" | "handoff" | "ignore", "messages": ["..."], "sticker": "", "reason": "..."}`;
 
   const { text, refused } = await askAI({
     system: buildSystem(myName),
@@ -131,7 +150,9 @@ Answer with only a JSON object: {"action": "reply" | "handoff" | "ignore", "mess
   try {
     const out = parseJson(text);
     out.messages = [...new Set((out.messages || []).map((m) => m.trim()).filter(Boolean))].slice(0, 3);
-    if (out.action === "reply" && !out.messages.length) out.action = "ignore";
+    const validSticker = config.sendStickers && listStickers().some((st) => st.id === out.sticker);
+    out.sticker = validSticker ? out.sticker : "";
+    if (out.action === "reply" && !out.messages.length && !out.sticker) out.action = "ignore";
     return out;
   } catch {
     return { action: "handoff", messages: [], reason: "Couldn't read the AI's answer" };

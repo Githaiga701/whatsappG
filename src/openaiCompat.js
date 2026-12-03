@@ -23,7 +23,7 @@ async function post(body) {
 }
 
 /** Returns { text, refused }. */
-export async function askOpenAICompat({ system, user, maxTokens, schema }) {
+export async function askOpenAICompat({ system, user, maxTokens, schema, images }) {
   if (!config.ai.model) throw new Error(`Set AI_MODEL in .env (the model name from ${config.ai.provider}).`);
 
   for (let attempt = 1; attempt <= 4; attempt++) {
@@ -32,7 +32,15 @@ export async function askOpenAICompat({ system, user, maxTokens, schema }) {
       max_tokens: maxTokens,
       messages: [
         { role: "system", content: system },
-        { role: "user", content: user },
+        {
+          role: "user",
+          content: images?.length
+            ? [
+                ...images.map((i) => ({ type: "image_url", image_url: { url: `data:${i.mediaType};base64,${i.data}` } })),
+                { type: "text", text: user },
+              ]
+            : user,
+        },
       ],
     };
     if (schema && useJsonMode) body.response_format = { type: "json_object" };
