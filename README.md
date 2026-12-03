@@ -40,10 +40,13 @@ On your phone, for each chat you want the bot to learn from (the more the better
 
 Save or send each file to your computer and put it in the `chats/` folder. Both `.txt` and `.zip` work. Don't rename them: the name ("WhatsApp Chat with Brian") tells the bot who the chat is with.
 
+### Optional: your other accounts
+The bot can also learn from **Instagram, Facebook/Messenger, Telegram and X**: your DMs give it more reply examples, and your bios, posts and profile info teach it who you are. Download your data from each app and drop the files into `profiles/`. Step by step: **[docs/OTHER-ACCOUNTS.md](docs/OTHER-ACCOUNTS.md)**.
+
 ## 3. Build your "brain"
 
 ```bash
-npm run import     # reads chats/, finds your messages, builds the example library
+npm run import     # reads chats/ (and profiles/), finds your messages, builds the example library
 npm run profile    # the AI studies how you text and writes data/style.md
 ```
 
@@ -140,7 +143,9 @@ On older Ubuntu releases (22.04), the library names don't end in `t64` (for exam
 
 | Path | What it is |
 |---|---|
-| `chats/` | Your exported chats (private, keep it off GitHub) |
+| `chats/` | Your exported WhatsApp chats (private, keep it off GitHub) |
+| `profiles/` | Data downloads from Instagram, Facebook, Telegram, X (private) |
+| `data/about-sources.json` | Your bios, posts and profile details pulled from `profiles/` |
 | `data/history.json` | Your past replies, used as examples |
 | `data/style.md` | How you text. **Edit this.** |
 | `data/replies.log.jsonl` | Everything the bot decided and sent |
@@ -150,7 +155,8 @@ On older Ubuntu releases (22.04), the library names don't end in `t64` (for exam
 | `src/ai.js` | Picks the AI provider from `.env` |
 | `src/claude.js` | Claude API calls (works with any Claude model) |
 | `src/openaiCompat.js` | OpenRouter / Gemini / Groq / Ollama / OpenAI calls |
+| `src/otherSources.js` | Reads the Instagram / Facebook / Telegram / X exports |
 | `scripts/models.js` | `npm run models`: lists the models your provider offers |
 
 ## Privacy
-Your exported chats include other people's messages. They stay on your machine or server, and only the few relevant snippets are sent to the AI provider for each reply. Free providers may keep or train on that data; see [docs/MODELS.md](docs/MODELS.md#️-privacy-with-free-models). Don't commit `chats/`, `data/`, `.env` or `wa-session/` anywhere (they're already in `.gitignore`).
+Your exported chats include other people's messages. They stay on your machine or server, and only the few relevant snippets are sent to the AI provider for each reply. Free providers may keep or train on that data; see [docs/MODELS.md](docs/MODELS.md#️-privacy-with-free-models). Don't commit `chats/`, `profiles/`, `data/`, `.env` or `wa-session/` anywhere (they're already in `.gitignore`).

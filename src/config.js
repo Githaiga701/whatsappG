@@ -28,6 +28,8 @@ const list = (v) =>
 export const config = {
   root,
   chatsDir: path.join(root, "chats"),
+  profilesDir: path.join(root, "profiles"),
+  aboutFile: path.join(root, "data", "about-sources.json"),
   dataDir: path.join(root, "data"),
   historyFile: path.join(root, "data", "history.json"),
   statsFile: path.join(root, "data", "style-stats.json"),
@@ -54,6 +56,10 @@ export const config = {
   effort: process.env.CLAUDE_EFFORT || "low",
 
   myName: (process.env.MY_NAME || "").trim(),
+  // Your names/usernames on other platforms, to spot your messages in their exports
+  myNames: [process.env.MY_NAME, ...(process.env.MY_NAMES || "").split(",")]
+    .map((s) => (s || "").trim().toLowerCase())
+    .filter(Boolean),
   timezone: process.env.TIMEZONE || "Africa/Nairobi",
 
   replyMode: process.env.REPLY_MODE || "allowlist",

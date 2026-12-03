@@ -76,7 +76,7 @@ if grep -q '^CHROME_PATH=' .env; then
 else
   echo "CHROME_PATH=$CHROME" >> .env
 fi
-mkdir -p chats data
+mkdir -p chats profiles data
 
 say "Done!"
 cat <<EOF

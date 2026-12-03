@@ -1,7 +1,9 @@
-// Reads every exported chat in ./chats (.txt or .zip), works out which messages are yours,
-// and builds:
+// Reads every exported WhatsApp chat in ./chats (.txt or .zip) and any exports from your other
+// accounts in ./profiles (Instagram, Facebook/Messenger, Telegram, X), works out which messages
+// are yours, and builds:
 //   data/history.json      -> (what they said -> what you replied) pairs, used to find examples
 //   data/style-stats.json  -> numbers about how you text (length, emojis, words...)
+//   data/about-sources.json -> your bios, posts and profile info (used by `npm run profile`)
 //
 // Usage:  npm run import
 //         MY_NAME="Gideon" npm run import     (if auto-detect picks the wrong person)
@@ -11,6 +13,7 @@ import path from "node:path";
 import AdmZip from "adm-zip";
 import { config } from "../src/config.js";
 import { parseExport, chatNameFromFile } from "../src/parseExport.js";
+import { loadOtherSources } from "../src/otherSources.js";
 
 const SESSION_GAP = 6 * 60 * 60 * 1000; // >6h silence = new conversation
 const CONTEXT_TURNS = 4;
@@ -45,6 +48,7 @@ function detectMe(chats) {
 
 /** Collapse consecutive messages by the same person into one "turn". */
 function toTurns(msgs, me) {
+  // `me` is your sender name in this particular chat
   const turns = [];
   for (const m of msgs) {
     const who = m.sender === me ? "me" : "them";
@@ -62,25 +66,43 @@ function toTurns(msgs, me) {
 const EMOJI = /\p{Extended_Pictographic}/gu;
 
 function main() {
-  const chats = readChats().map((c) => ({ ...c, msgs: parseExport(c.raw) })).filter((c) => c.msgs.length);
-  if (!chats.length) {
-    console.error(`No chats found. Put your exported WhatsApp chats (.txt or .zip) in:\n  ${config.chatsDir}`);
-    process.exit(1);
+  const waChats = readChats().map((c) => ({ ...c, source: "whatsapp", msgs: parseExport(c.raw) })).filter((c) => c.msgs.length);
+
+  let me = config.myName;
+  if (waChats.length) {
+    const { guess, ranked } = detectMe(waChats);
+    me = me || guess;
+    console.log(`WhatsApp: ${waChats.length} chats. Senders appearing in the most chats:\n  - ${ranked.join("\n  - ")}`);
+    console.log(`Treating "${me}" as YOU. If that's wrong, set MY_NAME in .env and run again.\n`);
+    for (const c of waChats) c.me = me;
   }
 
-  const { guess, ranked } = detectMe(chats);
-  const me = config.myName || guess;
-  console.log(`Found ${chats.length} chats. Senders appearing in the most chats:\n  - ${ranked.join("\n  - ")}`);
-  console.log(`\nTreating "${me}" as YOU. If that's wrong, set MY_NAME in .env and run again.\n`);
+  // Other accounts
+  let other = { conversations: [], about: { bios: [], facts: [], posts: [] }, found: new Map(), skipped: 0 };
+  if (fs.existsSync(config.profilesDir) && fs.readdirSync(config.profilesDir).some((f) => !f.startsWith("."))) {
+    console.log("Reading exports from other accounts in profiles/ ...");
+    other = loadOtherSources(config.profilesDir, config.myNames);
+    for (const [what, n] of other.found) console.log(`  ${what}: ${n}`);
+    if (other.skipped) console.log(`  ! ${other.skipped} chats skipped: couldn't tell which sender is you. Add your names on those apps to MY_NAMES in .env.`);
+    console.log();
+  }
+
+  const chats = [...waChats, ...other.conversations];
+  if (!chats.length) {
+    console.error(`No chats found. Put your exported WhatsApp chats (.txt or .zip) in:\n  ${config.chatsDir}\nand/or exports from other apps in:\n  ${config.profilesDir}`);
+    process.exit(1);
+  }
+  me = me || other.about.facts.find((f) => / name: /.test(f))?.split(": ")[1] || "me";
 
   const pairs = [];
   let groupPairs = 0;
+  const pairsBySource = {};
   const myLines = [];
   const turnSizes = [];
 
   for (const c of chats) {
-    const isGroup = new Set(c.msgs.map((m) => m.sender)).size > 2;
-    const turns = toTurns(c.msgs, me);
+    const isGroup = c.isGroup ?? new Set(c.msgs.map((m) => m.sender)).size > 2;
+    const turns = toTurns(c.msgs, c.me);
     for (let i = 0; i < turns.length; i++) {
       const t = turns[i];
       if (t.who !== "me") continue;
@@ -96,8 +118,10 @@ function main() {
       // Busy groups: if you answered much later, you probably weren't replying to the last message
       if (isGroup && t.start - turns[i - 1].end > GROUP_REPLY_GAP) continue;
       if (isGroup) groupPairs++;
+      pairsBySource[c.source] = (pairsBySource[c.source] || 0) + 1;
       pairs.push({
         chat: c.chat,
+        source: c.source,
         group: isGroup,
         context: ctx,
         prompt: ctx.filter((x) => x.who === "them").slice(-2).map((x) => x.text).join("\n"),
@@ -108,7 +132,7 @@ function main() {
   }
 
   if (!myLines.length) {
-    console.error(`No messages from "${me}" found. Set MY_NAME in .env to your name exactly as it appears in the chats.`);
+    console.error(`No messages from you found. Set MY_NAME (and MY_NAMES for other apps) in .env to your name exactly as it appears in the chats.`);
     process.exit(1);
   }
 
@@ -128,6 +152,7 @@ function main() {
     messagesFromYou: myLines.length,
     replyExamples: pairs.length,
     replyExamplesFromGroups: groupPairs,
+    replyExamplesBySource: pairsBySource,
     medianWordsPerMessage: sorted[Math.floor(sorted.length / 2)],
     averageMessagesPerTurn: +(turnSizes.reduce((a, b) => a + b, 0) / turnSizes.length).toFixed(1),
     percentStartingLowercase: pct((l) => /^\p{Ll}/u.test(l)),
@@ -143,13 +168,21 @@ function main() {
   fs.mkdirSync(config.dataDir, { recursive: true });
   fs.writeFileSync(config.historyFile, JSON.stringify({ me, pairs }, null, 0));
   fs.writeFileSync(config.statsFile, JSON.stringify({ ...stats, sample }, null, 2));
+  const { bios, facts, posts } = other.about;
+  if (bios.length || facts.length || posts.length) {
+    fs.writeFileSync(config.aboutFile, JSON.stringify({ bios, facts: [...new Set(facts)], posts: posts.slice(0, 500) }, null, 2));
+  } else if (fs.existsSync(config.aboutFile)) {
+    fs.unlinkSync(config.aboutFile);
+  }
 
   console.log(`Your messages:          ${stats.messagesFromYou}`);
   console.log(`Reply examples learned: ${stats.replyExamples}  (${groupPairs} from group chats)`);
+  console.log(`  by app:               ${Object.entries(pairsBySource).map(([k, v]) => `${k} ${v}`).join(", ")}`);
+  if (bios.length || posts.length || facts.length) console.log(`About you:              ${bios.length} bios, ${facts.length} profile facts, ${posts.length} posts/comments`);
   console.log(`Median words/message:   ${stats.medianWordsPerMessage}`);
   console.log(`Top emojis:             ${stats.topEmojis.join(" ") || "(none)"}`);
   console.log(`\nSaved data/history.json and data/style-stats.json`);
-  console.log(`Next: npm run profile   (has Claude write a description of how you text)`);
+  console.log(`Next: npm run profile   (has the AI describe how you text${posts.length || bios.length ? " and who you are" : ""})`);
 }
 
 main();

@@ -4,6 +4,8 @@ node_modules/
 wa-session/
 .wwebjs_cache/
 chats/*
+profiles/*
+!profiles/.gitkeep
 !chats/.gitkeep
 data/
 *.zip

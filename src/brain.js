@@ -82,7 +82,7 @@ function formatExamples(examples, myName) {
       const ctx = ex.context
         .map((c) => `${c.who === "me" ? myName : ex.group ? c.name || "Someone" : "Them"}: ${c.text}`)
         .join("\n");
-      const where = ex.group ? ` group="true"` : "";
+      const where = (ex.group ? ` group="true"` : "") + (ex.source && ex.source !== "whatsapp" ? ` app="${ex.source}"` : "");
       return `<example ${i + 1} chat="${ex.chat}"${where}>\n${ctx}\n${myName}: ${ex.reply}\n</example>`;
     })
     .join("\n\n");
