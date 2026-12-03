@@ -12,6 +12,7 @@ import { getState, setState } from "./state.js";
 import { HistoryIndex } from "./retrieval.js";
 import { decideReply } from "./brain.js";
 import { describeAI } from "./ai.js";
+import { findBrowser } from "./browser.js";
 
 const { Client, LocalAuth } = pkg;
 
@@ -19,11 +20,14 @@ const history = HistoryIndex.load();
 const myName = config.myName || (fs.existsSync(config.historyFile) ? JSON.parse(fs.readFileSync(config.historyFile, "utf8")).me : "") || "me";
 console.log(`Loaded ${history.pairs.length} past reply examples. Replying as "${myName}" using ${describeAI()}.`);
 
+const browserPath = findBrowser();
+if (browserPath) console.log(`Browser: ${browserPath}`);
+
 const client = new Client({
   authStrategy: new LocalAuth({ dataPath: config.sessionDir }),
   puppeteer: {
     headless: true,
-    ...(config.chromePath ? { executablePath: config.chromePath } : {}),
+    ...(browserPath ? { executablePath: browserPath } : {}),
     args: ["--no-sandbox", "--disable-setuid-sandbox", "--disable-dev-shm-usage", "--disable-gpu"],
   },
   ...(config.pairPhone ? { pairWithPhoneNumber: { phoneNumber: config.pairPhone, showNotification: true } } : {}),
