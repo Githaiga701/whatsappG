@@ -36,6 +36,8 @@ On your phone, for each chat you want the bot to learn from (the more the better
 
 **WhatsApp → open the chat → ⋮ (or the contact name on iPhone) → More → Export chat → Without media**
 
+**Group chats help too.** Export your active groups. The bot learns how you joke, react and keep a conversation going from **your own** messages there, and from what you were replying to. It still only *replies* in one-on-one chats, never in groups. Other people's messages are only used as context; the bot never copies their way of texting.
+
 Save or send each file to your computer and put it in the `chats/` folder. Both `.txt` and `.zip` work. Don't rename them: the name ("WhatsApp Chat with Brian") tells the bot who the chat is with.
 
 ## 3. Build your "brain"

@@ -14,6 +14,7 @@ import { parseExport, chatNameFromFile } from "../src/parseExport.js";
 
 const SESSION_GAP = 6 * 60 * 60 * 1000; // >6h silence = new conversation
 const CONTEXT_TURNS = 4;
+const GROUP_REPLY_GAP = 5 * 60 * 1000; // in groups, only count it as a reply if you answered within 5 min
 
 function readChats() {
   if (!fs.existsSync(config.chatsDir)) return [];
@@ -48,7 +49,7 @@ function toTurns(msgs, me) {
   for (const m of msgs) {
     const who = m.sender === me ? "me" : "them";
     const last = turns[turns.length - 1];
-    if (last && last.who === who && m.ts - last.end < 10 * 60 * 1000) {
+    if (last && last.name === m.sender && m.ts - last.end < 10 * 60 * 1000) {
       last.lines.push(m.text);
       last.end = m.ts;
     } else {
@@ -73,6 +74,7 @@ function main() {
   console.log(`\nTreating "${me}" as YOU. If that's wrong, set MY_NAME in .env and run again.\n`);
 
   const pairs = [];
+  let groupPairs = 0;
   const myLines = [];
   const turnSizes = [];
 
@@ -84,16 +86,19 @@ function main() {
       if (t.who !== "me") continue;
       myLines.push(...t.lines);
       turnSizes.push(t.lines.length);
-      if (isGroup) continue; // learn style from groups, but only take reply examples from 1-on-1 chats
       // Context: previous turns in the same session
       const ctx = [];
       for (let j = i - 1; j >= 0 && ctx.length < CONTEXT_TURNS; j--) {
         if (turns[j + 1].start - turns[j].end > SESSION_GAP) break;
-        ctx.unshift({ who: turns[j].who, text: turns[j].lines.join("\n") });
+        ctx.unshift({ who: turns[j].who, name: turns[j].name, text: turns[j].lines.join("\n") });
       }
       if (!ctx.length || ctx[ctx.length - 1].who !== "them") continue; // only real replies
+      // Busy groups: if you answered much later, you probably weren't replying to the last message
+      if (isGroup && t.start - turns[i - 1].end > GROUP_REPLY_GAP) continue;
+      if (isGroup) groupPairs++;
       pairs.push({
         chat: c.chat,
+        group: isGroup,
         context: ctx,
         prompt: ctx.filter((x) => x.who === "them").slice(-2).map((x) => x.text).join("\n"),
         reply: t.lines.join("\n"),
@@ -122,6 +127,7 @@ function main() {
     me,
     messagesFromYou: myLines.length,
     replyExamples: pairs.length,
+    replyExamplesFromGroups: groupPairs,
     medianWordsPerMessage: sorted[Math.floor(sorted.length / 2)],
     averageMessagesPerTurn: +(turnSizes.reduce((a, b) => a + b, 0) / turnSizes.length).toFixed(1),
     percentStartingLowercase: pct((l) => /^\p{Ll}/u.test(l)),
@@ -139,7 +145,7 @@ function main() {
   fs.writeFileSync(config.statsFile, JSON.stringify({ ...stats, sample }, null, 2));
 
   console.log(`Your messages:          ${stats.messagesFromYou}`);
-  console.log(`Reply examples learned: ${stats.replyExamples}`);
+  console.log(`Reply examples learned: ${stats.replyExamples}  (${groupPairs} from group chats)`);
   console.log(`Median words/message:   ${stats.medianWordsPerMessage}`);
   console.log(`Top emojis:             ${stats.topEmojis.join(" ") || "(none)"}`);
   console.log(`\nSaved data/history.json and data/style-stats.json`);

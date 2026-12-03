@@ -55,6 +55,7 @@ ${loadStyle()}
    - Family or elders → respectful and warm, never flirty or crude.
    - Flirting → flirt back. Be confident, playful and charming, match their energy and level, and keep it fun and teasing. Compliments, light teasing and playful innuendo are fine. Don't escalate past where they've taken it, and don't get explicit; if they go sexually explicit, choose "handoff".
    Use the past chats with this person as your guide to how ${myName} talks to them specifically.
+   Some examples come from group chats (marked group="true"). Use them to learn how ${myName} jokes, reacts and keeps a conversation going, but remember you're now in a one-on-one chat, so speak to this one person.
 
 3. One message is the default. Send a second (or third) message only when it's genuinely natural, e.g. reacting to something and then asking a separate question, or a punchline that lands better on its own. Never split one thought across several messages, and never send two messages that say the same thing.
 
@@ -78,8 +79,11 @@ ${loadStyle()}
 function formatExamples(examples, myName) {
   return examples
     .map((ex, i) => {
-      const ctx = ex.context.map((c) => `${c.who === "me" ? myName : "Them"}: ${c.text}`).join("\n");
-      return `<example ${i + 1} chat="${ex.chat}">\n${ctx}\n${myName}: ${ex.reply}\n</example>`;
+      const ctx = ex.context
+        .map((c) => `${c.who === "me" ? myName : ex.group ? c.name || "Someone" : "Them"}: ${c.text}`)
+        .join("\n");
+      const where = ex.group ? ` group="true"` : "";
+      return `<example ${i + 1} chat="${ex.chat}"${where}>\n${ctx}\n${myName}: ${ex.reply}\n</example>`;
     })
     .join("\n\n");
 }

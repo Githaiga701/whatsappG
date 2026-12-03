@@ -43,6 +43,7 @@ export class HistoryIndex {
       }
       if (score > 0) {
         if (wantChat && this.pairs[i].chat.toLowerCase() === wantChat) score *= 1.5;
+        if (this.pairs[i].group) score *= 0.7; // 1-on-1 replies are closer to what the bot does, prefer them
         scored.push([score, i]);
       }
     }
@@ -63,6 +64,6 @@ export class HistoryIndex {
   fromChat(chatName, k = 6) {
     if (!chatName) return [];
     const want = chatName.toLowerCase();
-    return this.pairs.filter((p) => p.chat.toLowerCase() === want).slice(-k);
+    return this.pairs.filter((p) => !p.group && p.chat.toLowerCase() === want).slice(-k);
   }
 }
