@@ -1,0 +1,136 @@
+# WhatsApp twin bot
+
+Replies to your WhatsApp messages from your own number in your own style (English, Kiswahili and Sheng), using your exported chat history and Claude.
+
+> ⚠️ **Risk:** this logs in to your personal number as a "linked device", the same way WhatsApp Web does. That isn't officially allowed, so WhatsApp *can* ban the number. Keep the risk low: start with a small allowlist, don't message strangers or send bulk messages, and keep the reply limits.
+
+## How it works
+
+```
+Friend messages you ─▶ bot waits ~12s (they often send several messages)
+                     ─▶ is the bot allowed to reply? (allowlist, not paused, you haven't replied yourself)
+                     ─▶ finds similar past chats where YOU replied + loads your style guide
+                     ─▶ Claude writes a reply in your voice  (or hands off to you if it's money / serious / unsure)
+                     ─▶ shows "typing…", waits a human-like delay, sends
+                     ─▶ sends you a note in your "Message yourself" chat
+```
+
+## 1. Install (once)
+
+You need **Node.js 18+** ([nodejs.org](https://nodejs.org)).
+
+```bash
+cd whatsapp-bot
+npm install
+cp .env.example .env
+```
+
+Open `.env` and fill in at least `ANTHROPIC_API_KEY` (from [console.anthropic.com](https://console.anthropic.com)) and `ALLOWLIST`.
+
+## 2. Export your chats
+
+On your phone, for each chat you want the bot to learn from (the more the better, and include the people it will reply to):
+
+**WhatsApp → open the chat → ⋮ (or the contact name on iPhone) → More → Export chat → Without media**
+
+Save or send each file to your computer and put it in the `chats/` folder. Both `.txt` and `.zip` work. Don't rename them: the name ("WhatsApp Chat with Brian") tells the bot who the chat is with.
+
+## 3. Build your "brain"
+
+```bash
+npm run import     # reads chats/, finds your messages, builds the example library
+npm run profile    # Claude studies how you text and writes data/style.md
+```
+
+Open **`data/style.md`** and fill in the "About me" section. Anything you write there, the bot knows (nicknames, where you work, what to say if someone wants to meet up, topics to avoid).
+
+## 4. Test it in the terminal first
+
+```bash
+npm run test-reply              # chat with your bot as a stranger
+npm run test-reply -- "Brian"   # pretend to be Brian (uses your history with Brian)
+```
+
+If it doesn't sound like you, edit `data/style.md` and try again. If you want better replies and don't mind paying more, set `CLAUDE_EFFORT=medium`.
+
+## 5. Go live
+
+```bash
+npm start
+```
+
+A QR code appears. On your phone: **WhatsApp → Settings → Linked devices → Link a device**, then scan it. You only need to do this once; the login is saved in `.wwebjs_auth/`.
+
+## Controlling it from your phone
+
+Open your **"Message yourself"** chat in WhatsApp and send:
+
+| Command | What it does |
+|---|---|
+| `/pause` / `/resume` | Turn auto-reply off / on |
+| `/status` | Show mode, allowlist and blocklist |
+| `/allow 254712345678` | Let the bot reply to this number |
+| `/remove 254712345678` | Take a number off the allowlist |
+| `/block 254712345678` | Never reply to this number |
+| `/mode contacts` | Reply to anyone saved in your contacts (blocklist still applies) |
+| `/mode allowlist` | Only reply to the allowlist |
+
+It also sends you a note in that chat:
+- 🤖 every time it replies (turn off with `NOTIFY_SELF_ON_REPLY=false`)
+- ⚠️ when it decided **not** to reply and you should (money, serious news, someone asking "is this a bot?", or anything it isn't sure about)
+- 📎 when someone sent a voice note or photo it can't see
+
+**If you reply yourself in a chat**, the bot stays out of that chat for 45 minutes (`TAKEOVER_MINUTES`).
+
+## What it will never do
+- Reply in groups, statuses or channels
+- Make promises for you, agree to meet at a set time, or send or lend money
+- Make up facts about you (where you are, your plans)
+- Deny being a bot. If someone asks, it stays quiet and alerts you.
+
+## Hosting (keeping it on 24/7)
+
+The bot has to run **all the time**: it keeps a live connection to WhatsApp and runs a headless Chrome in the background. Pick one:
+
+| Option | Cost | Notes |
+|---|---|---|
+| **Your own laptop or PC** | Free | Easiest. The bot only works while the computer is on and online. |
+| **Oracle Cloud "Always Free" VM** | Free | Best free server. Choose Ubuntu and the *Ampere A1* shape (up to 4 CPUs and 24 GB RAM free). If it says "out of capacity", try again later or use the *VM.Standard.E2.1.Micro* shape and add swap. Needs a card to sign up, but you aren't charged. |
+| **Google Cloud e2-micro** | Free tier | 1 GB RAM (add swap), US regions only. |
+| Cheap VPS (Hetzner, Contabo, DigitalOcean…) | ~$4–6/month | Most reliable. Use 1 GB+ RAM. |
+
+**Cloudflare free tier won't work.** Cloudflare Workers only run for a few seconds at a time when a web request comes in. They can't keep a WhatsApp session open or run Chrome. Cloudflare Containers could, but they need the paid plan.
+
+### Running on a Linux server
+
+```bash
+# on a fresh Ubuntu server
+curl -fsSL https://deb.nodesource.com/setup_22.x | sudo -E bash -
+sudo apt-get install -y nodejs
+# libraries Chrome needs
+sudo apt-get install -y libnss3 libatk1.0-0t64 libatk-bridge2.0-0t64 libcups2t64 libdrm2 libxkbcommon0 libxcomposite1 libxdamage1 libxrandr2 libgbm1 libpango-1.0-0 libasound2t64
+# copy the whatsapp-bot folder up (with your chats/ and data/), then:
+cd whatsapp-bot && npm install
+npm start          # scan the QR once, then Ctrl+C
+sudo npm install -g pm2
+pm2 start src/bot.js --name whatsapp-bot
+pm2 save && pm2 startup   # restarts automatically after reboots/crashes
+pm2 logs whatsapp-bot     # watch what it's doing
+```
+
+On older Ubuntu releases (22.04), the library names don't end in `t64` (for example `libasound2`).
+
+## Files
+
+| Path | What it is |
+|---|---|
+| `chats/` | Your exported chats (private, keep it off GitHub) |
+| `data/history.json` | Your past replies, used as examples |
+| `data/style.md` | How you text. **Edit this.** |
+| `data/replies.log.jsonl` | Everything the bot decided and sent |
+| `data/state.json` | Allowlist, blocklist and paused state set by commands |
+| `src/bot.js` | WhatsApp connection and safety rules |
+| `src/brain.js` | The instructions given to Claude and the API call |
+
+## Privacy
+Your exported chats include other people's messages. They stay on your machine or server, and only the few relevant snippets are sent to the Claude API for each reply. Don't commit `chats/`, `data/`, `.env` or `.wwebjs_auth/` anywhere (they're already in `.gitignore`).
