@@ -117,7 +117,14 @@ async function loadChat(chat, limit = 30, processLast = 6) {
   for (const [i, m] of raw.entries()) {
     const text = (await messageText(m, { process: i >= raw.length - processLast })).trim();
     if (!text) continue;
-    out.push({ who: m.fromMe ? "me" : "them", text, ts: m.timestamp, id: m.id._serialized, type: m.type });
+    let replyTo = null;
+    if (m.hasQuotedMsg && i >= raw.length - 12) {
+      try {
+        const q = await m.getQuotedMessage();
+        if (q) replyTo = { who: q.fromMe ? "me" : "them", text: (await messageText(q)).trim() };
+      } catch {}
+    }
+    out.push({ who: m.fromMe ? "me" : "them", text, ts: m.timestamp, id: m.id._serialized, type: m.type, replyTo });
   }
   return out;
 }
@@ -426,13 +433,21 @@ async function respond(chatId, name) {
     return;
   }
 
-  for (const [i, text] of decision.messages.entries()) {
+  for (const [i, { text, quoteId }] of decision.messages.entries()) {
     await chat.sendStateTyping();
     // Type at a human pace: ~5 chars/sec, between 2 and 12 seconds
     await sleep(Math.min(12000, Math.max(2000, text.length * 200)) + Math.random() * 1500);
     if ((takeoverUntil.get(chatId) || 0) > Date.now()) break;
     botSent.add(`${chatId}|${text}`);
-    rememberSent(await client.sendMessage(chatId, text));
+    let sent;
+    try {
+      sent = await client.sendMessage(chatId, text, quoteId ? { quotedMessageId: quoteId } : {});
+    } catch (e) {
+      if (!quoteId) throw e;
+      log(`   couldn't quote that message (${e.message}), sending normally`);
+      sent = await client.sendMessage(chatId, text);
+    }
+    rememberSent(sent);
     if (i < decision.messages.length - 1) await sleep(800 + Math.random() * 1500);
   }
   await chat.clearState().catch(() => {});
@@ -455,9 +470,10 @@ async function respond(chatId, name) {
 
   sentLog.set(chatId, [...recent, Date.now()]);
   scheduleMemory(chatId, name);
-  log(`→ ${name}: ${decision.messages.join(" | ")}${stickerNote}`);
+  const shown = decision.messages.map((m) => (m.quoteId ? `↩️ "${m.quoted.slice(0, 40)}" → ${m.text}` : m.text));
+  log(`→ ${name}: ${shown.join(" | ")}${stickerNote}`);
   if (config.notifySelfOnReply) {
-    toSelf(`🤖 Replied to *${name}*\nThey: "${query.slice(0, 200)}"\nBot: "${decision.messages.join(" / ")}"${stickerNote}\nVibe: ${decision.reason}`);
+    toSelf(`🤖 Replied to *${name}*\nThey: "${query.slice(0, 200)}"\nBot: ${shown.map((t) => `"${t}"`).join("\n")}${stickerNote}\nVibe: ${decision.reason}`);
   }
 }
 

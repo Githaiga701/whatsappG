@@ -19,12 +19,15 @@ const myName =
 const transcript = [];
 const rl = readline.createInterface({ input: stdin, output: stdout });
 
-console.log(`Chatting with your bot as "${contactName}". It replies as "${myName}" using ${describeAI()}. Ctrl+C to quit.\n`);
+console.log(`Chatting with your bot as "${contactName}". It replies as "${myName}" using ${describeAI()}. Ctrl+C to quit.`);
+console.log(`To double text, separate messages with " // ", e.g.  uko wapi? // pia umekula?\n`);
 while (true) {
   const text = await rl.question(`${contactName}: `);
   if (!text.trim()) continue;
   const time = new Date().toLocaleTimeString("en-KE", { hour: "2-digit", minute: "2-digit" });
-  transcript.push({ who: "them", text, time });
+  for (const part of text.split(" // ").map((t) => t.trim()).filter(Boolean)) {
+    transcript.push({ who: "them", text: part, time, id: `t${transcript.length}` });
+  }
   const d = await decideReply({
     myName,
     contactName,
@@ -34,8 +37,9 @@ while (true) {
   });
   if (d.action === "reply") {
     for (const m of d.messages) {
-      console.log(`${myName} (bot): ${m}`);
-      transcript.push({ who: "me", text: m, time });
+      const quote = m.quoteId ? `  ↩️ replying to "${m.quoted.slice(0, 50)}"\n` : "";
+      console.log(`${quote}${myName} (bot): ${m.text}`);
+      transcript.push({ who: "me", text: m.text, time, id: `t${transcript.length}` });
     }
   } else {
     console.log(`   [${d.action.toUpperCase()}] ${d.reason}`);

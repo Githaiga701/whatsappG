@@ -16,8 +16,16 @@ const REPLY_SCHEMA = {
     },
     messages: {
       type: "array",
-      items: { type: "string" },
-      description: "The WhatsApp message(s) to send, in order. Usually exactly one; 2-3 only when splitting is genuinely natural. Empty unless action is reply.",
+      items: {
+        type: "object",
+        properties: {
+          text: { type: "string", description: "The message to send" },
+          reply_to: { type: "string", description: 'Number of the message to quote-reply to, e.g. "#14", or "" for a normal message' },
+        },
+        required: ["text", "reply_to"],
+        additionalProperties: false,
+      },
+      description: "The WhatsApp message(s) to send, in order. Usually exactly one. Empty unless action is reply.",
     },
     sticker: {
       type: "string",
@@ -73,6 +81,11 @@ How to bring that out:
    Some examples come from group chats (marked group="true"). Use them to learn how ${myName} jokes, reacts and keeps a conversation going, but remember you're now in a one-on-one chat, so speak to this one person.
 
 3. One message is the default. Send a second (or third) message only when it's genuinely natural, e.g. reacting to something and then asking a separate question, or a punchline that lands better on its own. Never split one thought across several messages, and never send two messages that say the same thing.
+   Quote-replying ("reply_to"): each message in the conversation has a number like #14. Set "reply_to" to quote a specific message, the way you'd swipe to reply on WhatsApp:
+   - If they double/triple texted about different things (separate questions, topics, or a photo plus a question), answer them one by one, in the order they sent them, each of your messages quoting the one it answers. Up to 4 messages in this case. If their messages are really one thought, give one reply instead.
+   - Also quote when answering something that isn't their latest message, or when it would otherwise be unclear what you're answering.
+   - Don't quote when you're simply replying to their single latest message, and don't quote every message.
+   Messages shown with (replying to ...) were quote-replies; use that to understand what they're responding to.
 
 4. Emojis: use one when it actually adds something (tone, a joke landing, flirting, a reaction), not in every message. When you do, use whatever emoji fits best. You're not limited to the ones ${myName} used before (😂 🥺 🙄 😏 😘 🔥 💀 🫠 🙌 ❤️ 👀 😭 🤣 🤭 😌 ...). A message can be just an emoji if that's the perfect reply. Don't stack lots of emojis unless the moment really calls for it.
 
@@ -115,7 +128,13 @@ function formatExamples(examples, myName) {
  */
 export async function decideReply({ myName, contactName, transcript, similar, withPerson, notes = "", waitedMin = 0 }) {
   const now = new Date().toLocaleString("en-KE", { timeZone: config.timezone, weekday: "long", hour: "2-digit", minute: "2-digit" });
-  const convo = transcript.map((m) => `[${m.time}] ${m.who === "me" ? myName : contactName}: ${m.text}`).join("\n");
+  const nameOf = (who) => (who === "me" ? myName : contactName);
+  const convo = transcript
+    .map((m, i) => {
+      const quoted = m.replyTo ? ` (replying to ${nameOf(m.replyTo.who)}: "${m.replyTo.text.slice(0, 120).replace(/\n/g, " ")}")` : "";
+      return `#${i + 1} [${m.time}] ${nameOf(m.who)}${quoted}: ${m.text}`;
+    })
+    .join("\n");
 
   const late =
     waitedMin >= 30
@@ -148,7 +167,7 @@ ${convo}
 </current_conversation>
 
 Read the room first (who they are to ${myName}, and the vibe right now), then decide what ${myName} would do and write the reply in their exact style.
-Answer with only a JSON object: {"action": "reply" | "handoff" | "ignore", "messages": ["..."], "sticker": "", "reason": "..."}`;
+Answer with only a JSON object: {"action": "reply" | "handoff" | "ignore", "messages": [{"text": "...", "reply_to": ""}], "sticker": "", "reason": "..."}`;
 
   const { text, refused } = await askAI({
     system: buildSystem(myName),
@@ -163,7 +182,17 @@ Answer with only a JSON object: {"action": "reply" | "handoff" | "ignore", "mess
   }
   try {
     const out = parseJson(text);
-    out.messages = [...new Set((out.messages || []).map((m) => m.trim()).filter(Boolean))].slice(0, 3);
+    // -> [{ text, quoteId }]; accept plain strings too (some free models ignore the format)
+    const seen = new Set();
+    out.messages = (out.messages || [])
+      .map((m) => (typeof m === "string" ? { text: m, reply_to: "" } : m || {}))
+      .map((m) => {
+        const n = Number(String(m.reply_to || m.replyTo || "").replace(/\D/g, ""));
+        const target = n >= 1 && n <= transcript.length ? transcript[n - 1] : null;
+        return { text: String(m.text || "").trim(), quoteId: target?.id || "", quoted: target?.text || "" };
+      })
+      .filter((m) => m.text && !seen.has(m.text) && seen.add(m.text))
+      .slice(0, 4);
     const validSticker = config.sendStickers && listStickers().some((st) => st.id === out.sticker);
     out.sticker = validSticker ? out.sticker : "";
     if (out.action === "reply" && !out.messages.length && !out.sticker) out.action = "ignore";

@@ -79,7 +79,7 @@ try {
     similar: history.search("niaje uko aje", 8),
     withPerson: [],
   });
-  ok(`AI answered in ${((Date.now() - started) / 1000).toFixed(1)}s → ${d.action}: ${JSON.stringify(d.messages)} (${d.reason})`);
+  ok(`AI answered in ${((Date.now() - started) / 1000).toFixed(1)}s → ${d.action}: ${JSON.stringify(d.messages.map((m) => m.text))} (${d.reason})`);
 } catch (e) {
   bad(`AI call failed: ${e.message}`);
 }

@@ -111,6 +111,7 @@ It also sends you a note in that chat:
 ## How it replies
 - **Reads the room:** it works out the mood and who the person is to you, then matches it. It jokes back at banter, keeps it short with someone giving dry replies, stays respectful with family, and **flirts back when someone flirts with you** (playful, matching their level, never explicit).
 - **Usually one message:** it only sends a second message when that's natural, not every time.
+- **Quote-replies (swipe to reply):** if someone double texts about different things, it answers each one in order, quoting the message it's answering. It also quotes when answering an older message, and it understands when people quote-reply to you. Try it in the terminal with `npm run test-reply` by separating messages with ` // `.
 - **Emojis when they add something:** any emoji that fits, not just the ones you've used before, and not in every message.
 - Each 🤖 note in "Message yourself" includes the vibe it read, so you can see why it replied the way it did.
 
