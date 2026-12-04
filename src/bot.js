@@ -150,8 +150,11 @@ client.on("message_create", async (msg) => {
   if (!msg.fromMe) return;
   try {
     // "Message yourself": commands, and stickers to save
+    // After a restart WhatsApp re-delivers recent messages; work out how old this one really is
+    const ageMs = Date.now() - msg.timestamp * 1000;
     if (myIds.has(msg.to) || msg.to === msg.from) {
-      if (msg.type === "chat" && msg.body.startsWith("/")) await handleCommand(msg.body.trim());
+      // don't re-run old commands (e.g. a /pause from yesterday) after a restart
+      if (msg.type === "chat" && msg.body.startsWith("/")) { if (ageMs < 120_000) await handleCommand(msg.body.trim()); }
       else if (msg.type === "sticker") await saveSticker(msg, "saved", true);
       return;
     }
@@ -162,10 +165,14 @@ client.on("message_create", async (msg) => {
     const key = sentKey(chatId, msg);
     if (botSent.has(key)) { botSent.delete(key); return; }
 
-    // You replied yourself → bot backs off this chat for a while
-    takeoverUntil.set(chatId, Date.now() + config.takeoverMs);
-    if (pending.has(chatId)) { clearTimeout(pending.get(chatId)); pending.delete(chatId); }
-    log(`You replied in ${chatId} yourself - bot quiet there for ${config.takeoverMs / 60000} min.`);
+    // You replied yourself → bot backs off this chat for a while, counted from when you actually sent it
+    const until = msg.timestamp * 1000 + config.takeoverMs;
+    if (until > Date.now() && until > (takeoverUntil.get(chatId) || 0)) {
+      takeoverUntil.set(chatId, until);
+      if (pending.has(chatId)) { clearTimeout(pending.get(chatId)); pending.delete(chatId); }
+      const name = (await msg.getChat().catch(() => null))?.name || chatId;
+      log(`You replied to ${name} yourself - bot quiet there until ${new Date(until).toLocaleTimeString("en-KE", { timeZone: config.timezone })}.`);
+    }
 
     // A sticker you chose to send is one you like
     if (msg.type === "sticker") saveSticker(msg, "you", false).catch(() => {});
@@ -287,7 +294,10 @@ client.on("message", async (msg) => {
     if (sender.phone) phoneOf.set(chatId, sender.phone);
     activeChats.add(chatId);
     scheduleMemory(chatId, name);
-    if ((takeoverUntil.get(chatId) || 0) > Date.now()) return skip(who, "you replied there yourself recently");
+    if ((takeoverUntil.get(chatId) || 0) > Date.now()) {
+      const left = Math.ceil(((takeoverUntil.get(chatId) || 0) - Date.now()) / 60000);
+      return skip(who, `you're chatting with them yourself (bot steps back in ${left} min after your last message, TAKEOVER_MINUTES)`);
+    }
 
     if (!UNDERSTOOD.has(msg.type)) {
       if (["video", "document"].includes(msg.type)) toSelf(`📎 ${name} sent a ${msg.type} - not auto-replied.`);
