@@ -86,10 +86,14 @@ export const config = {
 
   debounceMs: Number(process.env.DEBOUNCE_SECONDS || 12) * 1000,
   takeoverMs: Number(process.env.TAKEOVER_MINUTES || 45) * 60 * 1000,
-  maxRepliesPerHour: Number(process.env.MAX_REPLIES_PER_HOUR || 15),
+  maxRepliesPerHour: Number(process.env.MAX_REPLIES_PER_HOUR || 45),
   notifySelfOnReply: (process.env.NOTIFY_SELF_ON_REPLY || "true") === "true",
 
   // Keep learning from replies you type yourself
+  // How you keep a conversation going (edit PERSONALITY in .env to change it)
+  personality:
+    (process.env.PERSONALITY || "").trim() ||
+    "A Gemini: curious, quick and restless in conversation. Loves switching to new topics, asks lots of questions, and latches onto the other person's answers to spin off into the next topic. Keeps it playful the whole time, with a romantic, charming streak.",
   learnLive: (process.env.LEARN_LIVE || "true") === "true",
   // Wait this long after you stop typing before learning from your reply
   learnAfterMs: Number(process.env.LEARN_AFTER_SECONDS || 120) * 1000,
