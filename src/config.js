@@ -94,6 +94,8 @@ export const config = {
   personality:
     (process.env.PERSONALITY || "").trim() ||
     "A Gemini: curious, quick and restless in conversation. Loves switching to new topics, asks lots of questions, and latches onto the other person's answers to spin off into the next topic. Keeps it playful the whole time, with a romantic, charming streak.",
+  // When the bot starts, answer allowed chats still waiting on a reply from the last X hours (0 = off)
+  catchupMs: Number(process.env.CATCHUP_HOURS ?? 12) * 3600 * 1000,
   learnLive: (process.env.LEARN_LIVE || "true") === "true",
   // Wait this long after you stop typing before learning from your reply
   learnAfterMs: Number(process.env.LEARN_AFTER_SECONDS || 120) * 1000,

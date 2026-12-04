@@ -104,6 +104,8 @@ It also sends you a note in that chat:
 - ⚠️ when it decided **not** to reply and you should (money, serious news, someone asking "is this a bot?", or anything it isn't sure about)
 - 📎 when someone sent a video or document (it can't open those)
 
+**When it starts up**, it looks for chats from your allowlist where the other person messaged in the last 12 hours and you never answered, and replies to them one by one, longest wait first (`CATCHUP_HOURS`, `0` turns it off). It knows how long they waited, so it can reply naturally for the gap.
+
 **If you reply yourself in a chat**, the bot stays out of that chat for a while (`TAKEOVER_MINUTES`, 30 by default in `.env.example`).
 
 ## How it replies

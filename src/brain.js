@@ -113,11 +113,15 @@ function formatExamples(examples, myName) {
  * @param {object[]} p.similar     past exchanges similar to the new message
  * @param {object[]} p.withPerson  past exchanges with this same person
  */
-export async function decideReply({ myName, contactName, transcript, similar, withPerson, notes = "" }) {
+export async function decideReply({ myName, contactName, transcript, similar, withPerson, notes = "", waitedMin = 0 }) {
   const now = new Date().toLocaleString("en-KE", { timeZone: config.timezone, weekday: "long", hour: "2-digit", minute: "2-digit" });
   const convo = transcript.map((m) => `[${m.time}] ${m.who === "me" ? myName : contactName}: ${m.text}`).join("\n");
 
-  const user = `It's ${now}. ${contactName} has messaged you.
+  const late =
+    waitedMin >= 30
+      ? ` Their last message was sent about ${waitedMin >= 90 ? Math.round(waitedMin / 60) + " hours" : waitedMin + " minutes"} ago and ${myName} hasn't answered yet, so reply naturally for that gap (a light "sorry nilikuwa busy" only if it fits, never a long apology, and don't answer things that are no longer relevant).`
+      : "";
+  const user = `It's ${now}. ${contactName} has messaged you.${late}
 
 <how_${myName.split(" ")[0].toLowerCase()}_replied_to_similar_messages>
 ${formatExamples(similar, myName) || "(none found)"}

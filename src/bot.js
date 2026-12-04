@@ -143,6 +143,8 @@ client.on("ready", async () => {
   const s = getState();
   log(`Bot is live. Mode: ${s.mode}${s.paused ? " (PAUSED)" : ""}. Allowlist: ${s.allowlist.join(", ") || "(empty)"}`);
   toSelf(`🤖 Auto-reply is ON (${s.mode} mode${s.paused ? ", paused" : ""}). Send /help here for commands.`);
+  // Give WhatsApp a moment to finish syncing (and to re-deliver your own recent replies), then catch up
+  setTimeout(() => catchUp().catch((e) => log("Catch-up failed:", e.message)), 20_000);
 });
 
 // Fires for every message, including ones YOU send from your phone.
@@ -268,6 +270,67 @@ function scheduleMemory(chatId, name) {
   }, config.memoryAfterMs));
 }
 
+/** Why the bot may not reply to this person, or "" if it may. */
+function whyNotAllowed(sender) {
+  const s = getState();
+  if (s.paused) return "bot is paused (/resume to turn on)";
+  if (senderIn(s.blocklist, sender)) return "on your blocklist";
+  if (s.mode === "allowlist" && !senderIn(s.allowlist, sender)) {
+    return sender.phone
+      ? `${sender.phone} isn't in your allowlist (${s.allowlist.join(", ") || "empty"})`
+      : `WhatsApp is hiding their number. To allow them, send "/allow ${sender.lid}" in Message yourself`;
+  }
+  if (s.mode === "contacts" && !sender.isMyContact) return "not saved in your contacts";
+  return "";
+}
+
+/**
+ * On start-up: find allowed one-on-one chats where they messaged last (within CATCHUP_HOURS)
+ * and you never answered, and reply to them one by one.
+ */
+async function catchUp() {
+  if (!config.catchupMs || getState().paused) return;
+  const since = Date.now() - config.catchupMs;
+  let chats = [];
+  try {
+    chats = await client.getChats();
+  } catch (e) {
+    return log("Couldn't check for unanswered chats:", e.message);
+  }
+  const waiting = [];
+  for (const chat of chats) {
+    const chatId = chat.id._serialized;
+    if (chat.isGroup || isOtherChat(chatId) || myIds.has(chatId)) continue;
+    if (!chat.timestamp || chat.timestamp * 1000 < since) continue;
+    try {
+      const last = (await chat.fetchMessages({ limit: 10 })).filter((m) => CONVO_TYPES.has(m.type)).pop();
+      if (!last || last.fromMe || last.timestamp * 1000 < since) continue;
+      const sender = await resolveSender(client, last);
+      if (whyNotAllowed(sender)) continue;
+      if ((takeoverUntil.get(chatId) || 0) > Date.now() || pending.has(chatId)) continue;
+      if (!UNDERSTOOD.has(last.type)) continue;
+      if (sender.phone) phoneOf.set(chatId, sender.phone);
+      waiting.push({ chatId, name: sender.name, ts: last.timestamp });
+    } catch (e) {
+      log(`Couldn't check ${chat.name}:`, e.message);
+    }
+  }
+  if (!waiting.length) return log("No unanswered chats from your allowlist.");
+  waiting.sort((a, b) => a.ts - b.ts); // whoever has waited longest goes first
+  log(`📬 ${waiting.length} unanswered chat(s): ${waiting.map((w) => w.name).join(", ")}. Replying now...`);
+  for (const [i, w] of waiting.entries()) {
+    if (getState().paused) break;
+    if (pending.has(w.chatId)) continue; // they wrote again meanwhile; the normal flow handles it
+    activeChats.add(w.chatId);
+    scheduleMemory(w.chatId, w.name);
+    await respond(w.chatId, w.name).catch((e) => {
+      log(`Error replying to ${w.name}:`, e.message);
+      toSelf(`❌ Couldn't reply to *${w.name}*: ${e.message}`);
+    });
+    if (i < waiting.length - 1) await sleep(5000 + Math.random() * 10000);
+  }
+}
+
 // Incoming messages from other people
 client.on("message", async (msg) => {
   try {
@@ -279,16 +342,8 @@ client.on("message", async (msg) => {
     log(`← ${who}: ${msg.type === "chat" ? JSON.stringify(msg.body.slice(0, 80)) : "[" + msg.type + "]"}`);
 
     if (Date.now() / 1000 - msg.timestamp > 300) return skip(who, "old message (sent more than 5 min ago)");
-    const s = getState();
-    if (s.paused) return skip(who, "bot is paused (/resume to turn on)");
-    if (senderIn(s.blocklist, sender)) return skip(who, "on your blocklist");
-    if (s.mode === "allowlist" && !senderIn(s.allowlist, sender)) {
-      const hint = sender.phone
-        ? `${sender.phone} isn't in your allowlist (${s.allowlist.join(", ") || "empty"})`
-        : `WhatsApp is hiding their number. To allow them, send "/allow ${sender.lid}" in Message yourself`;
-      return skip(who, hint);
-    }
-    if (s.mode === "contacts" && !sender.isMyContact) return skip(who, "not saved in your contacts");
+    const notAllowed = whyNotAllowed(sender);
+    if (notAllowed) return skip(who, notAllowed);
 
     const chatId = await chatIdOf(msg, msg.from);
     if (sender.phone) phoneOf.set(chatId, sender.phone);
@@ -339,6 +394,10 @@ async function respond(chatId, name) {
   const lastTheirs = [];
   for (let i = transcript.length - 1; i >= 0 && transcript[i].who === "them"; i--) lastTheirs.unshift(transcript[i].text);
   const query = lastTheirs.join("\n");
+  // how long they've been waiting since their first unanswered message
+  let firstTheirs = transcript.length - 1;
+  while (firstTheirs > 0 && transcript[firstTheirs - 1].who === "them") firstTheirs--;
+  const waitedMin = Math.round((Date.now() / 1000 - transcript[firstTheirs].ts) / 60);
 
   await chat.sendSeen().catch(() => {});
   log(`   asking ${describeAI()}...`);
@@ -349,6 +408,7 @@ async function respond(chatId, name) {
     similar: history.search(query, 8, chat.name || name),
     withPerson: history.fromChat(chat.name || name, 6),
     notes: config.memoryEnabled ? getMemory(chatId)?.notes || "" : "",
+    waitedMin,
   });
 
   // You may have jumped in while the AI was thinking
