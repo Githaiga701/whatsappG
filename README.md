@@ -63,6 +63,7 @@ npm run doctor
 ```bash
 npm run test-reply              # chat with your bot as a stranger
 npm run test-reply -- "Brian"   # pretend to be Brian (uses your history with Brian)
+npm run test-reply -- "Brian" 0712345678   # also use the profile you wrote for Brian
 ```
 
 If it doesn't sound like you, edit `data/style.md` and try again, or try a different model (`AI_PROVIDER` / `AI_MODEL`; see [docs/MODELS.md](docs/MODELS.md)). With Claude you can also set `CLAUDE_EFFORT=medium` for more careful replies.
@@ -90,6 +91,10 @@ Open your **"Message yourself"** chat in WhatsApp and send:
 | `/block 0712345678` | Never reply to this number |
 | `/mode contacts` | Reply to anyone saved in your contacts (blocklist still applies) |
 | `/mode allowlist` | Only reply to the allowlist |
+| `/profile 0712345678 My younger brother, call him Bro` | Tell the bot something about a person (one fact per message) |
+| `/profile 0712345678` | Read the profile you wrote, numbered |
+| `/profile` | List everyone you've written a profile for |
+| `/unprofile 0712345678 2` | Remove fact 2 (`all` deletes the whole profile) |
 | `/notes` | List the people the bot keeps notes on |
 | `/notes 0712345678` | Read the notes about someone (a name works too) |
 | `/forget 0712345678` | Delete the notes about someone |
@@ -118,6 +123,16 @@ It also sends you a note in that chat:
 ## It gets better as you use it
 
 **Learns from your own replies.** Whenever you type a reply yourself (in any one-on-one chat), the bot waits until you've finished, then saves "what they said → what you replied" as a new example. Newer examples count a bit more, because they show how you text *now*. They're kept in `data/live-pairs.jsonl`. Its own replies are never learned from. Turn off with `LEARN_LIVE=false`.
+
+**Knows each person the way you describe them.** Write a profile for anyone the bot replies to, from "Message yourself":
+
+```
+/profile 0712345678 My younger brother Brian, call him Bro
+/profile 0712345678 Mix Sheng and English with him, keep it short
+/profile 0712345678 He's in Form 4, exams in November. Never joke about his ex
+```
+
+Good things to add: who they are to you, what you call each other, the language and tone to use, what they're going through, and topics to stay away from. The bot reads the profile before every reply to that person and trusts it over its own notes. It never edits it; only you do. Profiles are saved in `data/people/profiles.json`, which you can also edit by hand (restart the bot after). Try one in the terminal with `npm run test-reply -- "Brian" 0712345678`.
 
 **Remembers people.** After a chat goes quiet for 15 minutes (`MEMORY_AFTER_MINUTES`), it writes a few private notes about that person: who they are to you, what's going on with them, plans, and what "you" told them. The next reply uses them, so it doesn't contradict itself or forget that they have an exam on Friday. Notes are only kept for people the bot is allowed to reply to. Read them with `/notes 07…`, delete with `/forget 07…`, or turn off with `MEMORY=false`.
 
@@ -185,7 +200,7 @@ On older Ubuntu releases (22.04), the library names don't end in `t64` (for exam
 | `data/replies.log.jsonl` | Everything the bot decided and sent |
 | `data/state.json` | Allowlist, blocklist and paused state set by commands |
 | `data/live-pairs.jsonl` | Replies you typed yourself, learned as you go |
-| `data/people/` | The notes about each person |
+| `data/people/` | The notes about each person, and the profiles you wrote (`profiles.json`) |
 | `data/stickers/` | Your saved stickers and their descriptions |
 | `data/media-cache.json` | Voice-note transcripts and photo descriptions (so each is only done once) |
 | `src/bot.js` | WhatsApp connection and safety rules |
@@ -196,6 +211,7 @@ On older Ubuntu releases (22.04), the library names don't end in `t64` (for exam
 | `src/media.js` | Turns voice notes, photos and stickers into text |
 | `src/transcribe.js` | Voice-note transcription (Groq / OpenAI Whisper) |
 | `src/memory.js` | The notes about each person |
+| `src/profiles.js` | The profiles you write about each person (`/profile`) |
 | `src/stickers.js` | Your sticker library |
 | `src/otherSources.js` | Reads the Instagram / Facebook / Telegram / X exports |
 | `scripts/models.js` | `npm run models`: lists the models your provider offers |

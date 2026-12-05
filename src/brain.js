@@ -136,8 +136,10 @@ function formatExamples(examples, myName) {
  * @param {{who:'me'|'them', text:string, time:string}[]} p.transcript  recent chat, oldest first
  * @param {object[]} p.similar     past exchanges similar to the new message
  * @param {object[]} p.withPerson  past exchanges with this same person
+ * @param {string} [p.notes]       the bot's own notes about this person (memory.js)
+ * @param {string} [p.profile]     facts you wrote about this person yourself (profiles.js)
  */
-export async function decideReply({ myName, contactName, transcript, similar, withPerson, notes = "", waitedMin = 0 }) {
+export async function decideReply({ myName, contactName, transcript, similar, withPerson, notes = "", profile = "", waitedMin = 0 }) {
   const now = new Date().toLocaleString("en-KE", { timeZone: config.timezone, weekday: "long", hour: "2-digit", minute: "2-digit" });
   const nameOf = (who) => (who === "me" ? myName : contactName);
   const convo = transcript
@@ -161,7 +163,16 @@ ${formatExamples(similar, myName) || "(none found)"}
 ${formatExamples(withPerson, myName) || "(no exported history with this person)"}
 </past_chats_with_${contactName.replace(/\W+/g, "_")}>
 
-<notes_about_${contactName.replace(/\W+/g, "_")}>
+${
+  profile
+    ? `<profile_of_${contactName.replace(/\W+/g, "_")}>
+${myName} wrote these facts about ${contactName} themselves. They are true: follow them (names, relationship, how to talk to them, what to avoid), and trust them over the notes below if the two disagree.
+${profile}
+</profile_of_${contactName.replace(/\W+/g, "_")}>
+
+`
+    : ""
+}<notes_about_${contactName.replace(/\W+/g, "_")}>
 ${notes || "(no notes yet)"}
 </notes_about_${contactName.replace(/\W+/g, "_")}>
 ${
