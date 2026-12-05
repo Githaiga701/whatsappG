@@ -5,6 +5,7 @@
 //   - understands voice notes, photos and stickers (turned into text for the AI)
 //   - learns from replies you type yourself, as you go
 //   - keeps short notes about each person so it stays consistent
+//   - follows the profile you write about each person yourself (/profile)
 //   - sends stickers from your saved library (forward stickers to "Message yourself" to save them)
 //
 // Control it from your phone by sending commands to yourself ("Message yourself" chat). /help lists them.
@@ -23,6 +24,7 @@ import { messageText } from "./media.js";
 import { canTranscribe } from "./transcribe.js";
 import { getMemory, updateMemory, forgetMemory, listMemories } from "./memory.js";
 import { listStickers, addSticker, removeSticker, stickerData } from "./stickers.js";
+import { getProfile, profileText, listProfiles, addFact, removeFact, clearProfile, rememberProfileName } from "./profiles.js";
 
 const { Client, LocalAuth, MessageMedia } = pkg;
 
@@ -407,6 +409,8 @@ async function respond(chatId, name) {
   const waitedMin = Math.round((Date.now() / 1000 - transcript[firstTheirs].ts) / 60);
 
   await chat.sendSeen().catch(() => {});
+  const profileIds = [phoneOf.get(chatId), chatId];
+  rememberProfileName(getProfile(...profileIds)?.key, name);
   log(`   asking ${describeAI()}...`);
   const decision = await decideReply({
     myName,
@@ -415,6 +419,7 @@ async function respond(chatId, name) {
     similar: history.search(query, 8, chat.name || name),
     withPerson: history.fromChat(chat.name || name, 6),
     notes: config.memoryEnabled ? getMemory(chatId)?.notes || "" : "",
+    profile: profileText(...profileIds),
     waitedMin,
   });
 
@@ -530,6 +535,33 @@ async function handleCommand(text) {
       if (!m || !forgetMemory(m.chatId)) return toSelf(`No notes about "${rest}".`);
       return toSelf(`🧹 Forgot everything noted about ${m.name}.`);
     }
+    case "/profile": {
+      if (!rest) {
+        const all = listProfiles();
+        return toSelf(all.length
+          ? `👤 Profiles you've written (${all.length}):\n${all.map((p) => `• ${p.name || p.key} (${p.key}): ${p.facts.length} fact${p.facts.length === 1 ? "" : "s"}`).join("\n")}\n\nSend /profile <number> to read one.`
+          : "👤 No profiles yet. Tell the bot about someone like this:\n/profile 0712345678 My younger brother, call him Bro\n\nSend one fact per message; each is added to their profile.");
+      }
+      if (!arg) return toSelf("Start with their number, e.g.\n/profile 0712345678 My cousin, works at KCB, loves Arsenal");
+      const fact = args.slice(1).join(" ").trim();
+      if (fact) {
+        const known = listMemories().find((m) => m.phone === arg || m.chatId.startsWith(arg + "@"));
+        const p = addFact(arg, fact, known?.name);
+        return toSelf(`✅ Added to ${p.name || arg}'s profile (${p.facts.length} fact${p.facts.length === 1 ? "" : "s"} now). The bot uses it from their next message.`);
+      }
+      const p = getProfile(arg);
+      if (!p) return toSelf(`No profile for ${arg} yet. Add a fact:\n/profile ${args[0]} My best friend from campus`);
+      return toSelf(`👤 *${p.name || arg}*\n${p.facts.map((f, i) => `${i + 1}. ${f}`).join("\n")}\n\nRemove one with /unprofile ${args[0]} 2, or all with /unprofile ${args[0]} all`);
+    }
+    case "/unprofile": {
+      if (!arg) return toSelf("Usage: /unprofile 0712345678 2   (removes fact 2)\n/unprofile 0712345678 all   (deletes the whole profile)");
+      const which = (args[1] || "").toLowerCase();
+      if (which === "all") return toSelf(clearProfile(arg) ? `🧹 Deleted the profile for ${arg}.` : `No profile for ${arg}.`);
+      const n = Number(which);
+      if (!Number.isInteger(n) || n < 1) return toSelf(`Which fact? Send /profile ${args[0]} to see them numbered, then e.g. /unprofile ${args[0]} 2`);
+      const removed = removeFact(arg, n);
+      return toSelf(removed ? `🗑️ Removed: "${removed}"` : `${arg} has no fact number ${n}. Send /profile ${args[0]} to see them.`);
+    }
     case "/stickers": {
       const all = listStickers();
       if (!all.length) return toSelf("🏷️ No saved stickers yet. Forward stickers you like to this chat to save them.");
@@ -546,14 +578,14 @@ async function handleCommand(text) {
         `🤖 ${s.paused ? "PAUSED" : "ON"} · mode: ${s.mode} · AI: ${describeAI()}\n` +
           `Allowlist: ${s.allowlist.join(", ") || "(empty)"}\nBlocklist: ${s.blocklist.join(", ") || "(empty)"}\n` +
           `Past examples: ${history.pairs.length} (${history.liveCount || 0} learned from you live)\n` +
-          `Voice notes: ${canTranscribe() ? "on" : "off"} · Photos: ${config.seeImages ? "on" : "off"} · Stickers saved: ${listStickers().length} · People with notes: ${listMemories().length}` +
+          `Voice notes: ${canTranscribe() ? "on" : "off"} · Photos: ${config.seeImages ? "on" : "off"} · Stickers saved: ${listStickers().length} · People with notes: ${listMemories().length} · Profiles: ${listProfiles().length}` +
           (recentSkips.length ? `\n\nRecently skipped:\n${recentSkips.join("\n")}` : "")
       );
     }
     default:
       return toSelf(
         "Commands:\n/pause · /resume · /status\n/allow 07… · /remove 07…\n/block 07… · /unblock 07…\n/mode allowlist | contacts\n" +
-          "/notes · /notes 07… · /forget 07…\n/stickers · /unsticker s3\n\nForward a sticker here to save it for the bot."
+          "/profile · /profile 07… · /profile 07… <fact>\n/unprofile 07… 2 · /unprofile 07… all\n/notes · /notes 07… · /forget 07…\n/stickers · /unsticker s3\n\nForward a sticker here to save it for the bot."
       );
   }
 }
