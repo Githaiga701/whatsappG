@@ -24,6 +24,10 @@ function remember(id, text) {
   }, 2000);
 }
 
+// The bot sets this so you hear about problems (e.g. a wrong transcription key) in Message yourself
+let onError = () => {};
+export const setMediaErrorHandler = (fn) => (onError = fn);
+
 const IMAGE_TYPES = ["image/jpeg", "image/png", "image/webp", "image/gif"];
 const MAX_IMAGE_B64 = 6_500_000; // ~4.8 MB file
 
@@ -77,6 +81,7 @@ export async function messageText(msg, { process = false } = {}) {
     }
   } catch (e) {
     console.log(`   couldn't process ${LABELS[msg.type] || msg.type}: ${e.message}`);
+    onError(LABELS[msg.type] || msg.type, e.message);
     return out; // don't cache failures, try again next time
   }
   if (id) remember(id, out);

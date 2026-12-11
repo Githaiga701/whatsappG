@@ -19,7 +19,7 @@ import { HistoryIndex } from "./retrieval.js";
 import { decideReply } from "./brain.js";
 import { describeAI } from "./ai.js";
 import { findBrowser } from "./browser.js";
-import { messageText } from "./media.js";
+import { messageText, setMediaErrorHandler } from "./media.js";
 import { canTranscribe } from "./transcribe.js";
 import { getMemory, updateMemory, forgetMemory, listMemories, addNote, notesText } from "./memory.js";
 import { listStickers, addSticker, removeSticker, stickerData } from "./stickers.js";
@@ -85,6 +85,18 @@ const learnedIds = new Set(history.pairs.filter((p) => p.id).map((p) => p.id));
 
 const log = (...a) => console.log(new Date().toLocaleTimeString("en-KE", { timeZone: config.timezone }), ...a);
 const toSelf = (text) => myId && client.sendMessage(myId, text).catch((e) => log("Couldn't message you:", e.message));
+
+// Tell you (at most once an hour per kind) when voice notes or photos can't be processed
+const mediaErrorAt = {};
+setMediaErrorHandler((kind, error) => {
+  const key = kind === "voice note" || kind === "audio" ? "audio" : "image";
+  if (Date.now() - (mediaErrorAt[key] || 0) < 3600_000) return;
+  mediaErrorAt[key] = Date.now();
+  const hint = key === "audio"
+    ? (/40[13]/.test(error) ? "\nYour TRANSCRIBE_API_KEY looks wrong - check it in .env (free key: console.groq.com/keys)." : "")
+    : "\nIf your AI model can't see images, set SEE_IMAGES=false in .env.";
+  toSelf(`⚠️ Couldn't process a ${kind}: ${error.slice(0, 200)}${hint}`);
+});
 
 // Questions the bot asked you about someone ("who is Kevo?"), keyed by the id of the question message.
 // You answer by swipe-replying to the question in Message yourself (or with /answer ...).
