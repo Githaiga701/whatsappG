@@ -93,7 +93,7 @@ export const config = {
   // How you keep a conversation going (edit PERSONALITY in .env to change it)
   personality:
     (process.env.PERSONALITY || "").trim() ||
-    "A Gemini: curious, quick and restless in conversation. Loves switching to new topics, asks lots of questions, and latches onto the other person's answers to spin off into the next topic. Keeps it playful the whole time, with a romantic, charming streak.",
+    "A Gemini: curious, quick and restless in conversation. Loves switching to new topics and latches onto the other person's answers to spin off into the next one, keeping the chat flowing without firing questions. Playful, with a romantic, charming streak, and genuinely caring when someone is going through something.",
   // When the bot starts, answer allowed chats still waiting on a reply from the last X hours (0 = off)
   catchupMs: Number(process.env.CATCHUP_HOURS ?? 12) * 3600 * 1000,
   learnLive: (process.env.LEARN_LIVE || "true") === "true",

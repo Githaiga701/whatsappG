@@ -95,6 +95,7 @@ Open your **"Message yourself"** chat in WhatsApp and send:
 | `/forget 0712345678` | Delete the notes about someone |
 | `/stickers` | List your saved stickers |
 | `/unsticker s3` | Remove a saved sticker |
+| `/answer ...` | Answer the bot's latest ❓ question (or just swipe-reply to it) |
 | *(forward a sticker here)* | Saves it so the bot can send it |
 
 **Didn't reply to someone?** Send `/status`, or look at the terminal / `pm2 logs whatsapp-bot`. Every incoming message is logged with the reason it was skipped. If WhatsApp hides someone's number (it shows a "private ID" instead), the log tells you the exact `/allow …` command to send.
@@ -111,6 +112,9 @@ It also sends you a note in that chat:
 ## How it replies
 - **Reads the room:** it works out the mood and who the person is to you, then matches it. It jokes back at banter, keeps it short with someone giving dry replies, stays respectful with family, and **flirts back when someone flirts with you** (playful, matching their level, never explicit).
 - **Usually one message:** it only sends a second message when that's natural, not every time.
+- **Sympathetic:** when someone shares how they feel (a bad day, stress, feeling emotional), it comforts them first, warmly and in your words, before any jokes or topic changes. Heavy things (death, serious illness, a crisis) still come to you.
+- **Keeps the chat flowing without interrogating:** it reacts, teases and builds on what they said, and only asks a question now and then.
+- **Asks you, not them:** if it needs something you'd obviously know ("what's happening Friday?", "who is Kevo?"), it never asks the other person. It sends you a ❓ question in "Message yourself" and keeps the chat going without it. **Swipe-reply to the question** with the answer (or send `/answer ...`). It remembers your answer for that person and, if they're still waiting, replies to them using it.
 - **Quote-replies (swipe to reply):** if someone double texts about different things, it answers each one in order, quoting the message it's answering. It also quotes when answering an older message, and it understands when people quote-reply to you. Try it in the terminal with `npm run test-reply` by separating messages with ` // `.
 - **Emojis when they add something:** any emoji that fits, not just the ones you've used before, and not in every message.
 - Each 🤖 note in "Message yourself" includes the vibe it read, so you can see why it replied the way it did.

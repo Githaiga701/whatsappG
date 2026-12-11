@@ -89,10 +89,39 @@ ${convo}
   fs.writeFileSync(
     fileFor(chatId),
     JSON.stringify(
-      { chatId, name, phone: phone || old?.phone || "", notes: text.trim(), updated: new Date().toISOString(), lastMessageTs: fresh[fresh.length - 1].ts },
+      { chatId, name, phone: phone || old?.phone || "", fromYou: old?.fromYou || [], notes: text.trim(), updated: new Date().toISOString(), lastMessageTs: fresh[fresh.length - 1].ts },
       null,
       2
     )
   );
   return true;
+}
+
+/** Adds something you told the bot (e.g. an answer to its question). Kept separately so note updates never drop it. */
+export function addNote(chatId, name, note, phone = "") {
+  const old = getMemory(chatId);
+  fs.mkdirSync(config.peopleDir, { recursive: true });
+  fs.writeFileSync(
+    fileFor(chatId),
+    JSON.stringify(
+      {
+        chatId,
+        name: old?.name || name,
+        phone: phone || old?.phone || "",
+        fromYou: [...(old?.fromYou || []), note.trim().replace(/\n+/g, " ")].slice(-30),
+        notes: old?.notes || "",
+        updated: new Date().toISOString(),
+        lastMessageTs: old?.lastMessageTs || 0,
+      },
+      null,
+      2
+    )
+  );
+}
+
+/** Everything known about a person, for the reply prompt and /notes */
+export function notesText(mem) {
+  if (!mem) return "";
+  const yours = (mem.fromYou || []).map((n) => `- ${n}`).join("\n");
+  return [yours && `What ${config.myName || "the owner"} told you directly:\n${yours}`, mem.notes].filter(Boolean).join("\n\n");
 }

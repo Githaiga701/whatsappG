@@ -21,7 +21,7 @@ import { describeAI } from "./ai.js";
 import { findBrowser } from "./browser.js";
 import { messageText } from "./media.js";
 import { canTranscribe } from "./transcribe.js";
-import { getMemory, updateMemory, forgetMemory, listMemories } from "./memory.js";
+import { getMemory, updateMemory, forgetMemory, listMemories, addNote, notesText } from "./memory.js";
 import { listStickers, addSticker, removeSticker, stickerData } from "./stickers.js";
 
 const { Client, LocalAuth, MessageMedia } = pkg;
@@ -84,6 +84,54 @@ const learnedIds = new Set(history.pairs.filter((p) => p.id).map((p) => p.id));
 
 const log = (...a) => console.log(new Date().toLocaleTimeString("en-KE", { timeZone: config.timezone }), ...a);
 const toSelf = (text) => myId && client.sendMessage(myId, text).catch((e) => log("Couldn't message you:", e.message));
+
+// Questions the bot asked you about someone ("who is Kevo?"), keyed by the id of the question message.
+// You answer by swipe-replying to the question in Message yourself (or with /answer ...).
+const questionsFile = config.dataDir + "/owner-questions.json";
+let ownerQuestions = {};
+try {
+  if (fs.existsSync(questionsFile)) ownerQuestions = JSON.parse(fs.readFileSync(questionsFile, "utf8"));
+} catch {}
+const saveQuestions = () => {
+  // keep the last 3 days
+  for (const [k, q] of Object.entries(ownerQuestions)) if (Date.now() - q.at > 3 * 86400_000) delete ownerQuestions[k];
+  fs.mkdirSync(config.dataDir, { recursive: true });
+  fs.writeFileSync(questionsFile, JSON.stringify(ownerQuestions, null, 1));
+};
+
+async function askOwner(chatId, name, question) {
+  const recent = Object.values(ownerQuestions).filter((q) => q.chatId === chatId && Date.now() - q.at < 30 * 60_000);
+  if (recent.some((q) => q.question === question) || recent.length >= 2) return; // don't nag
+  const sent = await toSelf(`❓ *${name}* - ${question}
+
+_Swipe-reply to this message with the answer and I'll remember it for chats with ${name}._`);
+  const id = sent?.id?._serialized;
+  if (!id) return;
+  ownerQuestions[id] = { chatId, name, question, at: Date.now() };
+  saveQuestions();
+  log(`❓ Asked you about ${name}: ${question}`);
+}
+
+async function answerQuestion(qid, answer) {
+  const q = ownerQuestions[qid];
+  if (!q || !answer.trim()) return false;
+  delete ownerQuestions[qid];
+  saveQuestions();
+  addNote(q.chatId, q.name, `${q.question} → ${answer.trim()}`, phoneOf.get(q.chatId) || "");
+  toSelf(`📝 Got it, noted for chats with *${q.name}*.`);
+  log(`📝 You answered about ${q.name}: ${answer.trim().slice(0, 80)}`);
+  // If they're still waiting on a reply, answer them now with the new info
+  try {
+    const chat = await client.getChatById(q.chatId);
+    const last = (await chat.fetchMessages({ limit: 5 })).filter((m) => CONVO_TYPES.has(m.type)).pop();
+    if (last && !last.fromMe && !pending.has(q.chatId) && (takeoverUntil.get(q.chatId) || 0) <= Date.now()) {
+      await respond(q.chatId, q.name);
+    }
+  } catch (e) {
+    log("Couldn't follow up after your answer:", e.message);
+  }
+  return true;
+}
 const skip = (who, why) => {
   log(`   skipped ${who}: ${why}`);
   recentSkips.unshift(`${new Date().toLocaleTimeString("en-KE", { timeZone: config.timezone, hour: "2-digit", minute: "2-digit" })} ${who}: ${why}`);
@@ -164,6 +212,11 @@ client.on("message_create", async (msg) => {
     if (myIds.has(msg.to) || msg.to === msg.from) {
       // don't re-run old commands (e.g. a /pause from yesterday) after a restart
       if (msg.type === "chat" && msg.body.startsWith("/")) { if (ageMs < 120_000) await handleCommand(msg.body.trim()); }
+      else if (msg.type === "chat" && msg.hasQuotedMsg && ageMs < 120_000) {
+        // your answer to one of the bot's ❓ questions
+        const q = await msg.getQuotedMessage().catch(() => null);
+        if (q && ownerQuestions[q.id._serialized]) await answerQuestion(q.id._serialized, msg.body);
+      }
       else if (msg.type === "sticker") await saveSticker(msg, "saved", true);
       return;
     }
@@ -370,6 +423,10 @@ client.on("message", async (msg) => {
     if (msg.type !== "chat") messageText(msg, { process: true }).then((t) => log(`   ${name}: ${t.slice(0, 120)}`)).catch(() => {});
 
     // Debounce: people often send several messages in a row. Wait for them to finish.
+    if (busy.has(chatId)) {
+      lookAgain.set(chatId, name);
+      return log(`   bot is mid-reply to ${name}; will look at this right after`);
+    }
     log(`   will reply to ${name} in ${config.debounceMs / 1000}s unless they keep typing...`);
     if (pending.has(chatId)) clearTimeout(pending.get(chatId));
     pending.set(chatId, setTimeout(() => {
@@ -384,7 +441,27 @@ client.on("message", async (msg) => {
   }
 });
 
-async function respond(chatId, name) {
+// A chat the bot is replying in right now. Messages that arrive meanwhile get a follow-up look afterwards,
+// because the bot's reply lands after them and would otherwise make them look answered.
+const busy = new Set();
+const lookAgain = new Map(); // chatId -> name
+
+async function respond(chatId, name, followUp = false) {
+  if (busy.has(chatId)) { lookAgain.set(chatId, name); return; }
+  busy.add(chatId);
+  try {
+    await respondOnce(chatId, name, followUp);
+  } finally {
+    busy.delete(chatId);
+    if (lookAgain.has(chatId)) {
+      const n = lookAgain.get(chatId);
+      lookAgain.delete(chatId);
+      setTimeout(() => respond(chatId, n, true).catch((e) => log(`Error replying to ${n}:`, e.message)), config.debounceMs);
+    }
+  }
+}
+
+async function respondOnce(chatId, name, followUp) {
   if (getState().paused || (takeoverUntil.get(chatId) || 0) > Date.now()) return;
 
   // rate limit
@@ -395,14 +472,17 @@ async function respond(chatId, name) {
   const chat = await client.getChatById(chatId);
   const transcript = (await loadChat(chat, 30, 6)).map((m) => ({ ...m, time: fmtTime(m.ts) }));
   if (!transcript.length) return skip(name, "couldn't load the chat");
-  if (transcript[transcript.length - 1].who === "me") return skip(name, "you already answered");
+  // On a follow-up the bot's own reply may come after their new message(s); look past it
+  let lastIdx = transcript.length - 1;
+  if (followUp) while (lastIdx >= 0 && transcript[lastIdx].who === "me" && botSentIds.has(transcript[lastIdx].id)) lastIdx--;
+  if (lastIdx < 0 || transcript[lastIdx].who === "me") return skip(name, "you already answered");
 
   // What did they just say? (their last turn)
   const lastTheirs = [];
-  for (let i = transcript.length - 1; i >= 0 && transcript[i].who === "them"; i--) lastTheirs.unshift(transcript[i].text);
+  for (let i = lastIdx; i >= 0 && transcript[i].who === "them"; i--) lastTheirs.unshift(transcript[i].text);
   const query = lastTheirs.join("\n");
   // how long they've been waiting since their first unanswered message
-  let firstTheirs = transcript.length - 1;
+  let firstTheirs = lastIdx;
   while (firstTheirs > 0 && transcript[firstTheirs - 1].who === "them") firstTheirs--;
   const waitedMin = Math.round((Date.now() / 1000 - transcript[firstTheirs].ts) / 60);
 
@@ -414,7 +494,7 @@ async function respond(chatId, name) {
     transcript: transcript.slice(-20),
     similar: history.search(query, 8, chat.name || name),
     withPerson: history.fromChat(chat.name || name, 6),
-    notes: config.memoryEnabled ? getMemory(chatId)?.notes || "" : "",
+    notes: config.memoryEnabled ? notesText(getMemory(chatId)) : "",
     waitedMin,
   });
 
@@ -422,6 +502,8 @@ async function respond(chatId, name) {
   if (getState().paused || (takeoverUntil.get(chatId) || 0) > Date.now()) return;
 
   fs.appendFileSync(config.logFile, JSON.stringify({ at: new Date().toISOString(), chat: name, theySaid: query, ...decision }) + "\n");
+
+  if (decision.askOwner) askOwner(chatId, name, decision.askOwner).catch((e) => log("Couldn't ask you:", e.message));
 
   if (decision.action === "handoff") {
     log(`HANDOFF ${name}: ${decision.reason}`);
@@ -522,7 +604,7 @@ async function handleCommand(text) {
       }
       const m = findMemory(rest);
       if (!m) return toSelf(`No notes about "${rest}" yet.`);
-      return toSelf(`📝 *${m.name}* (updated ${new Date(m.updated).toLocaleString("en-KE", { timeZone: config.timezone })})\n\n${m.notes}`);
+      return toSelf(`📝 *${m.name}* (updated ${new Date(m.updated).toLocaleString("en-KE", { timeZone: config.timezone })})\n\n${notesText(m)}`);
     }
     case "/forget": {
       if (!rest) return toSelf("Usage: /forget 0712345678   (or their name)");
@@ -540,6 +622,13 @@ async function handleCommand(text) {
       if (!id) return toSelf("Usage: /unsticker s3");
       return toSelf(removeSticker(id) ? `🗑️ Removed sticker ${id}` : `No sticker called ${id}. Send /stickers to see them.`);
     }
+    case "/answer": {
+      // answers the most recent open question
+      const latest = Object.entries(ownerQuestions).sort((a, b) => b[1].at - a[1].at)[0];
+      if (!latest) return toSelf("No open questions right now.");
+      if (!rest) return toSelf(`Latest question (about ${latest[1].name}): ${latest[1].question}\nAnswer with /answer <your answer>, or swipe-reply to the question.`);
+      return answerQuestion(latest[0], rest);
+    }
     case "/status": {
       const s = getState();
       return toSelf(
@@ -553,7 +642,7 @@ async function handleCommand(text) {
     default:
       return toSelf(
         "Commands:\n/pause · /resume · /status\n/allow 07… · /remove 07…\n/block 07… · /unblock 07…\n/mode allowlist | contacts\n" +
-          "/notes · /notes 07… · /forget 07…\n/stickers · /unsticker s3\n\nForward a sticker here to save it for the bot."
+          "/notes · /notes 07… · /forget 07…\n/stickers · /unsticker s3\n/answer … (answers the bot's latest ❓ question)\n\nForward a sticker here to save it for the bot. Swipe-reply to a ❓ question to answer it."
       );
   }
 }
