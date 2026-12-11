@@ -52,6 +52,8 @@ else warn("No data/style.md yet: run `npm run profile` (the bot works without it
 const myName = config.myName || (fs.existsSync(config.historyFile) ? JSON.parse(fs.readFileSync(config.historyFile, "utf8")).me : "") || "me";
 ok(`Replying as "${myName}"`);
 if (history.liveCount) ok(`${history.liveCount} replies learned from you live`);
+if (history.syncedCount) ok(`${history.syncedCount} examples read from your chats while the bot ran`);
+else if (config.syncHistory) ok("Learning from your chats: on (starts after the bot goes live)");
 
 console.log("\nVoice notes, photos, stickers");
 if (canTranscribe()) ok(`Voice notes: on (${config.transcribe.provider}, ${config.transcribe.model})`);

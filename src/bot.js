@@ -23,13 +23,14 @@ import { messageText } from "./media.js";
 import { canTranscribe } from "./transcribe.js";
 import { getMemory, updateMemory, forgetMemory, listMemories, addNote, notesText } from "./memory.js";
 import { listStickers, addSticker, removeSticker, stickerData } from "./stickers.js";
+import { syncHistory } from "./sync.js";
 
 const { Client, LocalAuth, MessageMedia } = pkg;
 
 const history = HistoryIndex.load();
 const myName = config.myName || (fs.existsSync(config.historyFile) ? JSON.parse(fs.readFileSync(config.historyFile, "utf8")).me : "") || "me";
 console.log(
-  `Loaded ${history.pairs.length} past reply examples (${history.liveCount || 0} learned live). Replying as "${myName}" using ${describeAI()}.`
+  `Loaded ${history.pairs.length} past reply examples (${history.syncedCount || 0} read from your chats, ${history.liveCount || 0} learned live). Replying as "${myName}" using ${describeAI()}.`
 );
 console.log(
   `Voice notes: ${canTranscribe() ? "on (" + config.transcribe.provider + ")" : "off (set TRANSCRIBE_API_KEY)"} · Photos/stickers: ${config.seeImages ? "on" : "off"} · ` +
@@ -199,8 +200,34 @@ client.on("ready", async () => {
   log(`Bot is live. Mode: ${s.mode}${s.paused ? " (PAUSED)" : ""}. Allowlist: ${s.allowlist.join(", ") || "(empty)"}`);
   toSelf(`🤖 Auto-reply is ON (${s.mode} mode${s.paused ? ", paused" : ""}). Send /help here for commands.`);
   // Give WhatsApp a moment to finish syncing (and to re-deliver your own recent replies), then catch up
-  setTimeout(() => catchUp().catch((e) => log("Catch-up failed:", e.message)), 20_000);
+  setTimeout(async () => {
+    await catchUp().catch((e) => log("Catch-up failed:", e.message));
+    // then learn from your chats in the background, and again every SYNC_EVERY_HOURS
+    if (config.syncHistory) {
+      runSync(false);
+      if (config.syncEveryMs > 0) setInterval(() => runSync(false), config.syncEveryMs);
+    }
+  }, 20_000);
 });
+
+let syncing = false;
+async function runSync(tellMe) {
+  if (syncing) return tellMe && toSelf("📚 Already reading your chats, hang on...");
+  syncing = true;
+  const started = Date.now();
+  log("📚 Reading your chats to learn how you reply...");
+  try {
+    const { chats, added } = await syncHistory({ client, history, skipIds: botSentIds, learnedIds, myIds, log });
+    const secs = Math.round((Date.now() - started) / 1000);
+    log(`📚 Read ${chats} chat(s) in ${secs}s: learned ${added} new example(s). Total examples: ${history.pairs.length}.`);
+    if (tellMe || added >= 20) toSelf(`📚 Read ${chats} chat(s) and learned ${added} new reply example(s) from them. Total examples: ${history.pairs.length}.`);
+  } catch (e) {
+    log("Couldn't read your chats:", e.message);
+    if (tellMe) toSelf(`❌ Couldn't read your chats: ${e.message}`);
+  } finally {
+    syncing = false;
+  }
+}
 
 // Fires for every message, including ones YOU send from your phone.
 client.on("message_create", async (msg) => {
@@ -629,12 +656,15 @@ async function handleCommand(text) {
       if (!rest) return toSelf(`Latest question (about ${latest[1].name}): ${latest[1].question}\nAnswer with /answer <your answer>, or swipe-reply to the question.`);
       return answerQuestion(latest[0], rest);
     }
+    case "/sync":
+      toSelf("📚 Reading your chats now. I'll tell you when I'm done.");
+      return runSync(true);
     case "/status": {
       const s = getState();
       return toSelf(
         `🤖 ${s.paused ? "PAUSED" : "ON"} · mode: ${s.mode} · AI: ${describeAI()}\n` +
           `Allowlist: ${s.allowlist.join(", ") || "(empty)"}\nBlocklist: ${s.blocklist.join(", ") || "(empty)"}\n` +
-          `Past examples: ${history.pairs.length} (${history.liveCount || 0} learned from you live)\n` +
+          `Past examples: ${history.pairs.length} (${history.syncedCount || 0} read from your chats, ${history.liveCount || 0} learned from you live)\n` +
           `Voice notes: ${canTranscribe() ? "on" : "off"} · Photos: ${config.seeImages ? "on" : "off"} · Stickers saved: ${listStickers().length} · People with notes: ${listMemories().length}` +
           (recentSkips.length ? `\n\nRecently skipped:\n${recentSkips.join("\n")}` : "")
       );
@@ -642,7 +672,7 @@ async function handleCommand(text) {
     default:
       return toSelf(
         "Commands:\n/pause · /resume · /status\n/allow 07… · /remove 07…\n/block 07… · /unblock 07…\n/mode allowlist | contacts\n" +
-          "/notes · /notes 07… · /forget 07…\n/stickers · /unsticker s3\n/answer … (answers the bot's latest ❓ question)\n\nForward a sticker here to save it for the bot. Swipe-reply to a ❓ question to answer it."
+          "/notes · /notes 07… · /forget 07…\n/stickers · /unsticker s3\n/answer … (answers the bot's latest ❓ question)\n/sync (learn from your chats now)\n\nForward a sticker here to save it for the bot. Swipe-reply to a ❓ question to answer it."
       );
   }
 }

@@ -19,36 +19,40 @@ export class HistoryIndex {
   /** Loads your imported history plus everything learned live since. */
   static load() {
     const pairs = fs.existsSync(config.historyFile) ? JSON.parse(fs.readFileSync(config.historyFile, "utf8")).pairs : [];
-    let live = [];
-    if (fs.existsSync(config.livePairsFile)) {
-      live = fs
-        .readFileSync(config.livePairsFile, "utf8")
-        .split("\n")
-        .filter(Boolean)
-        .map((l) => {
-          try {
-            return JSON.parse(l);
-          } catch {
-            return null;
-          }
-        })
-        .filter(Boolean);
-    }
-    const index = new HistoryIndex(pairs.concat(live));
+    const readJsonl = (file) =>
+      fs.existsSync(file)
+        ? fs
+            .readFileSync(file, "utf8")
+            .split("\n")
+            .filter(Boolean)
+            .map((l) => {
+              try {
+                return JSON.parse(l);
+              } catch {
+                return null;
+              }
+            })
+            .filter(Boolean)
+        : [];
+    const live = readJsonl(config.livePairsFile);
+    const synced = readJsonl(config.syncedPairsFile);
+    const index = new HistoryIndex(pairs.concat(synced, live));
     index.liveCount = live.length;
+    index.syncedCount = synced.length;
     return index;
   }
 
   /** Adds a newly learned (their message -> your reply) pair and saves it. */
-  learn(pair) {
+  learn(pair, file = config.livePairsFile) {
     const doc = tokenize(pair.prompt);
     this.avgLen = (this.avgLen * this.docs.length + doc.length) / (this.docs.length + 1);
     this.pairs.push(pair);
     this.docs.push(doc);
     for (const t of new Set(doc)) this.df.set(t, (this.df.get(t) || 0) + 1);
-    this.liveCount = (this.liveCount || 0) + 1;
+    if (file === config.livePairsFile) this.liveCount = (this.liveCount || 0) + 1;
+    else this.syncedCount = (this.syncedCount || 0) + 1;
     fs.mkdirSync(config.dataDir, { recursive: true });
-    fs.appendFileSync(config.livePairsFile, JSON.stringify(pair) + "\n");
+    fs.appendFileSync(file, JSON.stringify(pair) + "\n");
   }
 
   /** Top-k pairs most similar to `query`; pairs from `chatName` get a boost. */

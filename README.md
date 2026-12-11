@@ -95,6 +95,7 @@ Open your **"Message yourself"** chat in WhatsApp and send:
 | `/forget 0712345678` | Delete the notes about someone |
 | `/stickers` | List your saved stickers |
 | `/unsticker s3` | Remove a saved sticker |
+| `/sync` | Learn from your chats right now |
 | `/answer ...` | Answer the bot's latest ❓ question (or just swipe-reply to it) |
 | *(forward a sticker here)* | Saves it so the bot can send it |
 
@@ -120,6 +121,8 @@ It also sends you a note in that chat:
 - Each 🤖 note in "Message yourself" includes the vibe it read, so you can see why it replied the way it did.
 
 ## It gets better as you use it
+
+**Learns from all your chats, no export needed.** After it goes live, the bot reads the recent messages in your chats (up to 400 per chat, 300 chats, groups included) and saves every place where someone said something and you replied, as a new example. It runs in the background, then again every 12 hours for new messages, and never learns the same message twice or from its own replies. Send `/sync` in "Message yourself" to run it now. Examples are kept in `data/synced-pairs.jsonl`. Settings: `SYNC_HISTORY`, `SYNC_MESSAGES_PER_CHAT`, `SYNC_MAX_CHATS`, `SYNC_GROUPS`, `SYNC_EVERY_HOURS`. Exporting chats is now optional; it's only useful for reaching further back than WhatsApp Web loads.
 
 **Learns from your own replies.** Whenever you type a reply yourself (in any one-on-one chat), the bot waits until you've finished, then saves "what they said → what you replied" as a new example. Newer examples count a bit more, because they show how you text *now*. They're kept in `data/live-pairs.jsonl`. Its own replies are never learned from. Turn off with `LEARN_LIVE=false`.
 
@@ -188,6 +191,7 @@ On older Ubuntu releases (22.04), the library names don't end in `t64` (for exam
 | `data/style.md` | How you text. **Edit this.** |
 | `data/replies.log.jsonl` | Everything the bot decided and sent |
 | `data/state.json` | Allowlist, blocklist and paused state set by commands |
+| `data/synced-pairs.jsonl` | Examples read from your chats while the bot runs |
 | `data/live-pairs.jsonl` | Replies you typed yourself, learned as you go |
 | `data/people/` | The notes about each person |
 | `data/stickers/` | Your saved stickers and their descriptions |

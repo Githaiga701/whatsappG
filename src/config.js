@@ -49,6 +49,8 @@ export const config = {
   stateFile: path.join(root, "data", "state.json"),
   logFile: path.join(root, "data", "replies.log.jsonl"),
   livePairsFile: path.join(root, "data", "live-pairs.jsonl"),     // replies you type, learned as you go
+  syncedPairsFile: path.join(root, "data", "synced-pairs.jsonl"), // examples read from your chats while the bot runs
+  syncStateFile: path.join(root, "data", "sync-state.json"),
   botSentFile: path.join(root, "data", "bot-sent.json"),          // IDs of messages the bot sent (not learned from)
   mediaCacheFile: path.join(root, "data", "media-cache.json"),    // voice-note transcripts and photo descriptions
   peopleDir: path.join(root, "data", "people"),                   // memory notes per person
@@ -96,6 +98,12 @@ export const config = {
     "A Gemini: curious, quick and restless in conversation. Loves switching to new topics and latches onto the other person's answers to spin off into the next one, keeping the chat flowing without firing questions. Playful, with a romantic, charming streak, and genuinely caring when someone is going through something.",
   // When the bot starts, answer allowed chats still waiting on a reply from the last X hours (0 = off)
   catchupMs: Number(process.env.CATCHUP_HOURS ?? 12) * 3600 * 1000,
+  // Read your existing chats through WhatsApp and learn from them (no export needed)
+  syncHistory: (process.env.SYNC_HISTORY || "true") === "true",
+  syncMessagesPerChat: Number(process.env.SYNC_MESSAGES_PER_CHAT || 400),
+  syncMaxChats: Number(process.env.SYNC_MAX_CHATS || 300),
+  syncGroups: (process.env.SYNC_GROUPS || "true") === "true",
+  syncEveryMs: Number(process.env.SYNC_EVERY_HOURS || 12) * 3600 * 1000,
   learnLive: (process.env.LEARN_LIVE || "true") === "true",
   // Wait this long after you stop typing before learning from your reply
   learnAfterMs: Number(process.env.LEARN_AFTER_SECONDS || 120) * 1000,
